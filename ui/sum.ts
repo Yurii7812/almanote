@@ -150,15 +150,11 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       for (const i of wait) i.loading = 'eager'
       if (wait.length) await Promise.race([Promise.all(wait.map((i) => new Promise((f) => { i.addEventListener('load', f); i.addEventListener('error', f) }))), new Promise((f) => setTimeout(f, 800))])
       const H = height(), kids = [...ghost.querySelectorAll<HTMLElement>(':scope > [data-i]')], y = (e: HTMLElement) => e.getBoundingClientRect()
-      let top = kids[0] ? y(kids[0]).top : 0, now = from, para: HTMLElement | undefined
+      let top = kids[0] ? y(kids[0]).top : 0, now = from
       for (const k of kids) {
         const i = +k.dataset.i!
-        if (i <= now || k.matches('.gap')) continue
-        // 話の途中で切れないように、画面の下のほうに空行か区切りがあれば、そこで分ける
-        if (y(k).top - top > H * 0.6 && (!filled(file[i - 1] ?? '') || /^\s*-{3,}\s*$/.test(file[i - 1]))) para = k
-        if (y(k).bottom - top <= H) continue
-        const at = doc.place(file, para ? +para.dataset.i! : i, now)
-        para = undefined
+        if (i <= now || k.matches('.gap') || y(k).bottom - top <= H) continue
+        const at = doc.place(file, i, now)
         if (at <= now) continue
         tiles.push(rows.indexOf(at))
         now = at

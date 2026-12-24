@@ -54,6 +54,24 @@ for (const size of [[1280, 800], [390, 844]] as [number, number][]) test(`1画�
   await r.app.close()
 })
 
+test('Tab で1画面ずつ。見えている行いっぱいが1ブロック', async () => {
+  const r = await start({ size: [1280, 800], seed: (v) => raw(v) }), { page } = r, left = page.locator('.read')
+  await page.getByRole('button', { name: 'まとめる', exact: true }).click()
+  const at = page.locator('.status .at')
+  await expect(at).toHaveText(/\d+ \/ \d+/)
+  await expect(page.locator('.cm-content')).toBeFocused()
+  const n = +(await at.textContent())!.split('/ ')[1], all: string[] = []
+  for (let i = n - 1; i > 0; i--) { await page.keyboard.press('Shift+Tab'); await expect(at).toHaveText(`${i} / ${n}`) }
+  for (let i = 1; i <= n; i++) {
+    await expect(at).toHaveText(`${i} / ${n}`)
+    all.push(...await left.locator('.ln').allTextContents())
+    // 最後のほかは、もう1行も入らないところまで詰まっている（空行1つ分は残ることがある）
+    if (i < n) { expect(await left.evaluate((e) => e.getBoundingClientRect().bottom - e.lastElementChild!.getBoundingClientRect().bottom)).toBeLessThan(60); await page.keyboard.press('Tab') }
+  }
+  expect(all.filter(Boolean)).toEqual(Array.from({ length: 120 }, (_, i) => (i % 9 === 8 ? '' : `文${i + 1}。`)).filter(Boolean)) // 抜けも重なりも無い
+  await r.app.close()
+})
+
 test('書いて送っても、30行ごとの目印は付かない', async () => {
   const r = await start({ seed: (v) => raw(v, 80) })
   const box = r.page.getByRole('textbox', { name: '今日に書く' })
