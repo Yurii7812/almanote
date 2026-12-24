@@ -28,10 +28,12 @@ export async function install(): Promise<void> {
   const win = process.platform === 'win32'
   const script = await get(`${RAW}/${win ? 'install-app.ps1' : 'install-app.sh'}`)
   // ファイルに置いてから動かす。Windows の PowerShell は、BOM が無いと日本語が化ける
-  const file = join(await mkdtemp(join(tmpdir(), 'almanote-')), win ? 'install.ps1' : 'install.sh')
-  await writeFile(file, win ? '\ufeff' + script : script)
-  const [cmd, args] = win ? ['powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]] : ['sh', [file]]
-  const p = spawn(cmd as string, args as string[], { detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ALMANOTE_WAIT: String(process.pid) } })
+  const cwd = await mkdtemp(join(tmpdir(), 'almanote-'))
+  const file = win ? 'install.ps1' : 'install.sh'
+  await writeFile(join(cwd, file), win ? '\ufeff' + script : script)
+  // Windows：PowerShell は detached だと何もせずに終わり、直に動かすとアプリと一緒に止められる。cmd を挟むと残る
+  const [cmd, args] = win ? ['cmd.exe', ['/d', '/c', 'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file]] : ['sh', [file]]
+  const p = spawn(cmd as string, args as string[], { cwd, detached: !win, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ALMANOTE_WAIT: String(process.pid) } })
   let err = ''
   p.stderr.on('data', (d) => { err += d })
   const ready = new Promise<void>((ok, no) => {
