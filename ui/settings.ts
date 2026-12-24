@@ -4,6 +4,7 @@ import { popup } from './day.ts'
 import { h } from './dom.ts'
 import { choice, iconButton } from './head.ts'
 import { t } from './lang.ts'
+import { when } from './pair.ts'
 
 export async function settingsView(app: App): Promise<View> {
   const s = app.settings
@@ -34,9 +35,11 @@ export async function settingsView(app: App): Promise<View> {
     !app.phone && pick(t('ページでVimのキーを使う'), 'vim', on(t('使う'), t('使わない'))),
     !app.phone && pick(t('1ブロックの行数'), 'lines', [[20, '20'], [30, '30'], [50, '50']]),
     pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない')))]
-  const where = [h2(t('置き場所')),
+  const pc = app.sync?.status
+  const where = [h2(t('置き場所と同期')),
     act(t('置き場所'), place, async () => { if (await app.host.choosePlace()) { app.toast(t('置き場所を変えました。前の中身は、前の所にそのままあります')); await app.today() } }),
     act(t('控え（30日分）'), t('開く'), () => void app.host.openBackup())]
+  if (app.sync || app.host.invite) where.splice(2, 0, act(app.phone ? t('PCと合わせる') : t('スマホと合わせる'), !app.phone ? t('開く') : pc ? pc.error ? t('合っていません') : when(pc.last) : t('USB・同じWi-Fi'), () => void app.go({ v: 'pair' })))
   const manuals = [h2(t('マニュアル（AIが読む決まり）')),
     act(t('目次のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'toc' })),
     act(t('書き方のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'writing' }))]

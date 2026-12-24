@@ -192,3 +192,5 @@ dialog { color: var(--fg); background: var(--bg) }
 .phone .cols { grid-template-columns: 1fr; padding: 0 16px 32px } .phone .steps3 { padding: 0 16px } .phone .setrow { min-height: 44px }
 .phone .manualbox { padding: 8px 16px } .phone .toast { bottom: 84px; width: max-content }
 @media (max-height: 480px) { .phone .mine { max-height: 3.4rem } }
+.pair { max-width: 640px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px } .pair .qr { width: min(280px, 100%); image-rendering: pixelated; align-self: center } .pair .cam { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000 }
+.pair p { margin: 0; line-height: 1.7 } .pair ol { margin: 0; padding-left: 1.5em; line-height: 1.9 } .pair .row { display: flex; gap: 12px } .pair .row .btn { flex: 1 } .pair .note:empty { display: none }

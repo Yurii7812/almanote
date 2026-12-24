@@ -3,7 +3,7 @@
 import * as dates from './dates.ts'
 import * as doc from './doc.ts'
 import type { Files } from './host.ts'
-import { mergeFile } from './merge.ts'
+import { mergeFile, renumber, rewrite } from './merge.ts'
 import type { Entry } from './stamp.ts'
 import * as stamp from './stamp.ts'
 import { toLines, toText } from './text.ts'
@@ -76,10 +76,16 @@ export class Store {
       return c
     })
   }
-  /** 前に読んだ base を書き換えた text を入れる。その間に外で変わっていたら、両方を合わせる */
-  save(name: string, base: string | null, text: string): Promise<Change> {
+  /** 前に読んだ base を書き換えた text を入れる。その間に外で変わっていたら、両方を合わせる。
+   * 両方が同じ番号を付けていたら、text のほうを変える（fixed = text はもう PC に届いているので、今のほうを変える） */
+  save(name: string, base: string | null, text: string, fixed = false): Promise<Change> {
     return this.turn(async () => {
-      const c = await this.put(name, (now) => (now === null || now === base ? text : mergeFile(name, base ?? undefined, now, text)))
+      const o = base ?? undefined
+      const join = (a: string, b: string) => {
+        const r = dates.kind(name) === 'day' ? renumber(o, a, b) : new Map()
+        return mergeFile(name, o, a, r.size ? rewrite(name, o, b, new Map([[name, r]])) : b)
+      }
+      const c = await this.put(name, (now) => (now === null || now === base ? text : fixed ? join(text, now) : join(now, text)))
       if (c.after !== c.before) await this.link(name)
       return c
     })

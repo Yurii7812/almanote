@@ -5,6 +5,8 @@ import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.security.MessageDigest
 import java.time.LocalDate
 
 /** 見えないファイルがある（入れ直した後、前のアプリが書いたものなど）。許しをもらうまで書かない */
@@ -65,6 +67,44 @@ class Vault(val dir: File) {
             } catch (e: Exception) { f.delete(); throw e }
             return f.name
         }
+    }
+
+    // ---- 同期で使う ----
+    private val known = HashMap<String, Pair<String, String>>()
+    /** 変わっていないファイルは、前に数えたハッシュを使う */
+    fun hash(f: File): String {
+        val key = "${f.length()} ${f.lastModified()}"
+        known[f.path]?.let { if (it.first == key) return it.second }
+        val d = MessageDigest.getInstance("SHA-256")
+        try { f.inputStream().use { s -> val b = ByteArray(65536); while (true) { val n = s.read(b); if (n < 0) break; d.update(b, 0, n) } } }
+        catch (e: IOException) { if (denied(e)) throw Hidden(); throw e }
+        val h = d.digest().joinToString("") { "%02x".format(it) }
+        // 書いた直後は、同じ時刻のまままた変わるかもしれない
+        if (System.currentTimeMillis() - f.lastModified() > 2000) known[f.path] = key to h
+        return h
+    }
+    private val dated = Regex("""index|\d{4}|\d{4}-\d\d|\d{4}-\d\d-(\d\d|w\d)""")
+    fun hashes(): Map<String, String> = list().filter { dated.matches(it) }.associateWith { hash(path(it)) }
+    fun attachments(): Map<String, String> = File(dir, "attachments").listFiles().orEmpty().filter { it.isFile && !it.name.startsWith(".") }.associate { it.name to hash(it) }
+    fun attachRead(name: String, from: Long): Pair<ByteArray, Long> = RandomAccessFile(attachment(name), "r").use { f ->
+        f.seek(from)
+        val b = ByteArray(minOf(512L * 1024, maxOf(0, f.length() - from)).toInt())
+        f.readFully(b)
+        b to f.length()
+    }
+    /** 続きから足していき、last で置く。同じ名前があれば、中身が was の時だけ置き換える */
+    fun attachWrite(name: String, from: Long, data: ByteArray, last: Boolean, was: String?): Boolean {
+        val to = attachment(name)
+        val at = to.parentFile!!
+        if (!at.isDirectory && !at.mkdirs() && !at.isDirectory) throw IOException("attachments を作れません")
+        val tmp = File(at, ".$name.part")
+        RandomAccessFile(tmp, "rw").use { if (from == 0L) it.setLength(0); it.seek(from); it.write(data); if (last) it.fd.sync() }
+        if (!last) return true
+        try {
+            if (to.exists() && hash(to) != was) return hash(to) == hash(tmp)
+            if (!to.exists()) { val made = try { to.createNewFile() } catch (_: IOException) { false }; if (!made) throw Hidden() }
+            return tmp.renameTo(to)
+        } finally { tmp.delete() }
     }
 
     /** 1日に1回の控え。30日分 */

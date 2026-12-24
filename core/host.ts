@@ -1,3 +1,4 @@
+import type { Keep, Side } from './sync.ts'
 // 画面が OS に頼むこと。PC は Electron、スマホは Capacitor が同じ形で答える
 export interface Settings {
   lang: 'ja' | 'en' | 'ru'
@@ -16,6 +17,8 @@ export const DEFAULTS: Settings = {
   lang: 'ja', size: 'medium', theme: 'system', time: true, write: 'chat', sum: 'side', vim: false, lines: 30, wrap: true, left: 0.5, ai: '',
 }
 export type Manual = 'toc' | 'writing'
+/** PC と合わせているスマホ */
+export interface Paired { usb: boolean; phones: { id: string; name: string; last?: string }[] }
 
 export interface Files {
   list(): Promise<string[]>
@@ -48,6 +51,19 @@ export interface Host extends Files {
   version?(): Promise<string>
   newVersion?(): Promise<string | null>
   update?(): Promise<void>
+  /** PC だけ：スマホと合わせる */
+  invite?(): Promise<string>
+  uninvite?(): Promise<void>
+  paired?(): Promise<Paired>
+  forget?(id: string): Promise<void>
+  usb?(on: boolean): Promise<'ok' | 'none' | 'empty'>
+  /** スマホだけ：PC と合わせる時に使う */
+  side?: Side
+  keep?: Keep
+  phone?(): Promise<string>
+  post?(url: string, body: Uint8Array): Promise<Uint8Array>
+  /** 同じ Wi-Fi の中で PC を探す。返事をした住所 */
+  find?(port: number, ask: Uint8Array): Promise<string[]>
   /** スマホだけ：端末が暗いか、変わった時、上下の帯の色 */
   dark?(): boolean
   onDark?(f: () => void): void

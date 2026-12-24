@@ -4,6 +4,7 @@ import { aiView, manualView } from './ai.ts'
 import { App } from './app.ts'
 import { dayView } from './day.ts'
 import { t } from './lang.ts'
+import { pairView } from './pair.ts'
 import { searchView } from './search.ts'
 import { settingsView } from './settings.ts'
 import { sumView } from './sum.ts'
@@ -11,7 +12,7 @@ import { upperView } from './upper.ts'
 
 declare global { interface Window { host: Host & { onClose?(f: () => Promise<void>): void }; app: App } }
 
-const app = new App(window.host, document.getElementById('app')!, { day: dayView, upper: upperView, sum: sumView, search: searchView, settings: settingsView, ai: aiView, manual: manualView })
+const app = new App(window.host, document.getElementById('app')!, { day: dayView, upper: upperView, sum: sumView, search: searchView, settings: settingsView, ai: aiView, manual: manualView, pair: pairView })
 window.app = app
 addEventListener('keydown', (e) => { if (!document.querySelector('dialog[open]') && app.view?.key?.(e)) e.preventDefault() })
 addEventListener('unhandledrejection', (e) => { console.error(e.reason); app.toast(t('うまくいきませんでした: {0}', String((e.reason as Error)?.message ?? e.reason))) })
@@ -20,8 +21,11 @@ let narrow = app.phone
 addEventListener('resize', () => { if (app.phone !== narrow) { narrow = app.phone; void app.show(app.here) } })
 window.host.onClose?.(() => app.flush())
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') void app.flush()
-  // スマホで裏から戻った時に日付が変わっていたら、開き直した時と同じ
-  else if (app.host.platform === 'android' && app.writing !== dates.today()) void app.today()
+  if (document.visibilityState === 'hidden') void app.flush().then(() => app.sync?.now())
+  else {
+    app.sync?.soon(0)
+    // スマホで裏から戻った時に日付が変わっていたら、開き直した時と同じ
+    if (app.host.platform === 'android' && app.writing !== dates.today()) void app.today()
+  }
 })
-void app.load().then(() => app.today())
+void app.load().then(() => app.today()).then(() => app.sync?.soon(0))

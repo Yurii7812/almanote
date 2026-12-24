@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs'
 import type { Manual, Settings } from '../core/host.ts'
 import { Config } from './config.ts'
 import { Vault } from './files.ts'
+import { SyncServer } from './sync.ts'
 import * as update from './update.ts'
 
 app.setName('almanote-app')
@@ -20,6 +21,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'vault', privileges: { standard:
 const config = new Config(app.getPath('userData'))
 let vault: Vault
 let win: BrowserWindow | undefined
+const sync = new SyncServer(config, () => vault)
 
 function changed() { win?.webContents.send('changed') }
 async function open(dir: string) {
@@ -57,6 +59,11 @@ const host = {
     return true
   },
   openBackup: async () => { const d = join(config.dir, 'backup'); await fs.mkdir(d, { recursive: true }); await shell.openPath(d) },
+  invite: () => sync.invite(),
+  uninvite: () => sync.uninvite(),
+  paired: () => sync.paired(),
+  forget: (id: string) => sync.forget(id),
+  usb: (on: boolean) => sync.usb(on),
   version: () => app.getVersion(),
   newVersion: () => update.check(app.getVersion()),
   update: async () => { await update.install(); setTimeout(() => win?.close(), 50) },
@@ -66,10 +73,12 @@ if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => { if (win?.isMinimized()) win.restore(); win?.focus() })
   app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', () => sync.close())
   app.whenReady().then(async () => {
     const s = await config.settings()
     nativeTheme.themeSource = s.theme ?? 'system'
     await open(await config.place() ?? join(homedir(), 'almanote'))
+    sync.start().catch((e) => console.error('スマホと合わせる口を開けませんでした', e))
     protocol.handle('vault', async (r) => {
       const u = new URL(r.url)
       try {

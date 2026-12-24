@@ -1,23 +1,27 @@
 package net.yurii.almanote
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.os.FileObserver
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import android.view.WindowInsetsController
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -28,6 +32,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.Proxy
+import java.net.SocketTimeoutException
+import java.net.URL
 import java.util.concurrent.Executors
 
 private const val HOST = "appassets.androidplatform.net"
@@ -45,6 +58,8 @@ class MainActivity : Activity() {
     private var watcher: FileObserver? = null
     private var files: ValueCallback<Array<Uri>>? = null
     private var choosing: Int? = null
+    private var camera: PermissionRequest? = null
+    private val net = Executors.newCachedThreadPool()
     private var pending: File? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -67,6 +82,12 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { if (r.url.host != HOST) view(r.url.toString()); return true }
         }
         web.webChromeClient = object : WebChromeClient() {
+            // QR を写す時だけ。カメラの許しは、その時に頼む
+            override fun onPermissionRequest(r: PermissionRequest) = runOnUiThread {
+                if (r.origin.host != HOST || r.resources.toList() != listOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) return@runOnUiThread r.deny()
+                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) r.grant(r.resources)
+                else { camera?.deny(); camera = r; requestPermissions(arrayOf(Manifest.permission.CAMERA), 4) }
+            }
             override fun onShowFileChooser(w: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 files?.onReceiveValue(null)
                 files = cb
@@ -118,20 +139,24 @@ class MainActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface fun dark(): Boolean = night()
         @JavascriptInterface fun call(id: Int, name: String, args: String) {
-            work.execute {
+            // 待つもの（通信）は、ファイルの仕事を止めないように別で
+            (if (name in NET) net else work).execute {
                 try {
                     val r = run(id, name, JSONArray(args))
                     if (r !== LATER) reply(id, r)
                 } catch (e: Exception) {
                     Log.e("almanote", name, e)
-                    if (e is Hidden) allow()
+                    if (e is Hidden && name !in SYNC) allow()
                     js("host.done($id, null, ${JSONObject.quote(e.message ?: e.toString())})")
                 }
             }
         }
     }
     private val LATER = Any()
-    private fun reply(id: Int, r: Any?) = js("host.done($id, ${when (r) { null, Unit -> "null"; is String -> JSONObject.quote(r); is List<*> -> JSONArray(r).toString(); else -> r.toString() }})")
+    private val NET = setOf("post", "find", "newVersion", "update")
+    /** 勝手に動くもの。許しを頼む画面を、いきなり出さない */
+    private val SYNC = setOf("hashes", "attachments", "attachRead", "attachWrite")
+    private fun reply(id: Int, r: Any?) = js("host.done($id, ${when (r) { null, Unit -> "null"; is String -> JSONObject.quote(r); is List<*> -> JSONArray(r).toString(); is Map<*, *> -> JSONObject(r).toString(); is ByteArray -> "\"${Base64.encodeToString(r, Base64.NO_WRAP)}\""; else -> r.toString() }})")
     private fun own(n: String) = File(filesDir, n)
     /** 壊れていたら、消さずに横へよける */
     private fun json(n: String): JSONObject = readText(own(n)).let { t ->
@@ -161,7 +186,52 @@ class MainActivity : Activity() {
         "choosePlace" -> { runOnUiThread { choose(id) }; LATER }
         "openBackup" -> openBackup()
         "bars" -> bars(a.getBoolean(0))
+        // ---- 同期 ----
+        "hashes" -> vault.hashes()
+        "attachments" -> vault.attachments()
+        "attachRead" -> vault.attachRead(a.getString(0), a.getLong(1)).let { mapOf("data" to Base64.encodeToString(it.first, Base64.NO_WRAP), "size" to it.second) }
+        "attachWrite" -> vault.attachWrite(a.getString(0), a.getLong(1), Base64.decode(a.getString(2), Base64.DEFAULT), a.getBoolean(3), str(a, 4))
+        "keepRead" -> readText(keep(a.getString(0)))
+        "keepWrite" -> { val t = str(a, 1); if (t == null) keep(a.getString(0)).delete() else writeText(keep(a.getString(0)), t); Unit }
+        "phone" -> Build.MODEL
+        "post" -> post(a.getString(0), Base64.decode(a.getString(1), Base64.DEFAULT))
+        "find" -> find(a.getInt(0), Base64.decode(a.getString(1), Base64.DEFAULT))
+        // ---- 新しい版 ----
+        "version" -> packageManager.getPackageInfo(packageName, 0).versionName
+        "newVersion" -> Update.check(packageManager.getPackageInfo(packageName, 0).versionName!!)
+        "update" -> Update.install(this)
         else -> throw IllegalArgumentException("使えません")
+    }
+    private fun keep(k: String): File { require(Regex("[a-z0-9-]+").matches(k)); return File(own("sync"), k) }
+    private fun post(url: String, body: ByteArray): ByteArray {
+        val c = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        c.connectTimeout = 3000
+        c.readTimeout = 30000
+        try {
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(body.size)
+            c.outputStream.use { it.write(body) }
+            if (c.responseCode != 200) throw IOException("${c.responseCode}")
+            return c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+    /** 同じ Wi-Fi の中に呼びかけて、同じものを返した所の住所 */
+    private fun find(port: Int, ask: ByteArray): List<String> = DatagramSocket().use { s ->
+        s.broadcast = true
+        s.soTimeout = 400
+        val to = NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.interfaceAddresses }.mapNotNull { it.broadcast } + InetAddress.getByName("255.255.255.255")
+        val out = LinkedHashSet<String>()
+        repeat(4) {
+            for (x in to) try { s.send(DatagramPacket(ask, ask.size, x, port)) } catch (_: IOException) { }
+            try { while (true) { val p = DatagramPacket(ByteArray(64), 64); s.receive(p); if (p.data.copyOf(p.length).contentEquals(ask)) out += p.address.hostAddress!! } } catch (_: SocketTimeoutException) { }
+            if (out.isNotEmpty()) return out.toList()
+        }
+        emptyList()
+    }
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, got: IntArray) {
+        if (code != 4) return
+        camera?.let { if (got.firstOrNull() == PackageManager.PERMISSION_GRANTED) it.grant(it.resources) else it.deny() }
+        camera = null
     }
     private fun clip() = getSystemService(ClipboardManager::class.java)
     private fun openAttachment(f: String) {
@@ -227,5 +297,5 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { web.evaluateJavascript("window.host?.back()") { if (it != "true") moveTaskToBack(true) } }
     override fun onResume() { super.onResume(); backup(); changed() }
-    override fun onDestroy() { watcher?.stopWatching(); work.shutdown(); web.destroy(); super.onDestroy() }
+    override fun onDestroy() { watcher?.stopWatching(); work.shutdown(); net.shutdown(); web.destroy(); super.onDestroy() }
 }

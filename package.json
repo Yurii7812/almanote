@@ -1,7 +1,7 @@
 {
   "name": "almanote-app",
   "productName": "almanote",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "日 → 週 → 月 → 年と縮めていくジャーナル",
   "private": true,
   "type": "module",
@@ -12,16 +12,18 @@
     "start": "node build.mjs && electron .",
     "test:e2e": "node build.mjs && xvfb-run -a env ALMANOTE_HEADLESS=1 nice playwright test",
     "dist": "node build.mjs && electron-builder --publish never",
-    "test:android": "playwright test -c playwright.android.config.ts"
+    "test:android": "node build.mjs && xvfb-run -a env ALMANOTE_HEADLESS=1 playwright test -c playwright.android.config.ts"
   },
   "author": "Yurii7812",
   "homepage": "https://github.com/Yurii7812/almanote",
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
-    "electron-builder": "^26.18.0",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },

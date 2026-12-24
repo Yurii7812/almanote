@@ -8,6 +8,7 @@ import { wrap } from '../core/wrap.ts'
 import { fill, h } from './dom.ts'
 import { setLang, t } from './lang.ts'
 import type { Links } from './render.ts'
+import { PhoneSync } from './sync.ts'
 
 export interface View {
   el: HTMLElement
@@ -26,7 +27,7 @@ export type Place =
   | { v: 'upper'; name: string; focus?: string }
   | { v: 'sum'; name: string; child?: string }
   | { v: 'ai'; name: string }
-  | { v: 'search' } | { v: 'settings' } | { v: 'manual'; m: 'toc' | 'writing' }
+  | { v: 'search' } | { v: 'settings' } | { v: 'manual'; m: 'toc' | 'writing' } | { v: 'pair' }
 
 /** 返事の相手。from は行の番号（検索から）、b は吹き出し */
 export interface Reply { name: string; at: number; line: string; time?: string; id?: string }
@@ -47,6 +48,8 @@ export class App {
   private turn = 0
   search = { q: '', scope: 'all' as 'all' | 'journal' | 'sum', pick: 0, top: 0 }
   onReply: () => void = () => {}
+  /** スマホだけ：PC と合わせる */
+  sync?: PhoneSync
   /** gb で、リンクを入れる所。text は選んだリンク */
   linking?: { name: string; pos: number; text?: string }
 
@@ -71,8 +74,9 @@ export class App {
     this.settings = { ...DEFAULTS, ...await this.host.settings() }
     this.state = await this.host.state()
     this.apply()
+    if (this.host.platform === 'android' && this.host.side) { this.sync = new PhoneSync(this.host, this.store); await this.sync.load() }
     this.host.onDark?.(() => this.apply())
-    this.host.onChange(() => void this.view?.refresh?.())
+    this.host.onChange(() => { void this.view?.refresh?.(); this.sync?.soon() })
   }
   apply(): void {
     setLang(this.settings.lang)

@@ -1,5 +1,6 @@
 // スマホの側の Host。頼みは Native.call に渡し、答えは host.done で返ってくる
 import type { Host } from '../core/host.ts'
+import type { Side } from '../core/sync.ts'
 declare const Native: { call(id: number, name: string, args: string): void; dark(): boolean }
 
 const wait = new Map<number, [(v: unknown) => void, (e: Error) => void]>()
@@ -11,7 +12,7 @@ const call = (name: string, ...a: unknown[]) => new Promise<unknown>((ok, no) =>
 })
 const on: Record<string, (() => void)[]> = { change: [], dark: [] }
 const NAMES = ['list', 'read', 'write', 'settings', 'saveSettings', 'state', 'saveState', 'openAttachment', 'openUrl', 'copy', 'paste',
-  'manual', 'saveManual', 'place', 'choosePlace', 'openBackup', 'bars'] as const
+  'manual', 'saveManual', 'place', 'choosePlace', 'openBackup', 'bars', 'version', 'newVersion', 'update', 'phone'] as const
 const base64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
   const r = new FileReader()
   r.onload = () => ok((r.result as string).split(',')[1] ?? '')
@@ -19,6 +20,8 @@ const base64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
   r.readAsDataURL(new Blob([d as Uint8Array<ArrayBuffer>]))
 })
 const PART = 768 * 1024
+const bytes = (s: unknown) => Uint8Array.from(atob(s as string), (c) => c.charCodeAt(0))
+const ask = <T>(name: string, ...a: unknown[]) => call(name, ...a) as Promise<T>
 const host = {
   platform: 'android',
   ...Object.fromEntries(NAMES.map((n) => [n, (...a: unknown[]) => call(n, ...a)])),
@@ -27,6 +30,18 @@ const host = {
     for (let i = 0; i < data.length; i += PART) await call('part', n, await base64(data.subarray(i, i + PART)))
     return call('attach', name, n)
   },
+  side: {
+    hashes: () => ask('hashes'),
+    read: (n) => ask('read', n),
+    attachments: () => ask('attachments'),
+    attachRead: async (n, from) => { const r = await ask<{ data: string; size: number }>('attachRead', n, from); return { data: bytes(r.data), size: r.size } },
+    attachWrite: async (n, from, d, last, was) => ask('attachWrite', n, from, await base64(d), last, was),
+    manual: (m) => ask('manual', m),
+    saveManual: (m, t) => ask('saveManual', m, t),
+  } satisfies Side,
+  keep: { read: (k: string) => ask<string | null>('keepRead', k), write: (k: string, t: string | null) => ask<void>('keepWrite', k, t) },
+  post: async (url: string, b: Uint8Array) => bytes(await call('post', url, await base64(b))),
+  find: async (port: number, b: Uint8Array) => ask<string[]>('find', port, await base64(b)),
   attachUrl: (f: string) => `/attachments/${encodeURIComponent(f)}`,
   onChange: (f: () => void) => { on.change.push(f) },
   dark: () => Native.dark(),

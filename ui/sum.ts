@@ -306,7 +306,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     }),
     flush: () => commit(),
     close: () => { size.disconnect(); clearTimeout(timer); ed?.destroy() },
-    shown() { size.observe(read); void show().then(focus) },
+    shown() { size.observe(read); focus(); void show() },
     key(e) { if (e.key === 'q' && (e.ctrlKey || e.metaKey)) { void finish(); return true } return false },
   }
 }

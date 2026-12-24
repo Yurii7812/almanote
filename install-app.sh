@@ -60,6 +60,8 @@ if [ $os = linux ]; then
   cat >"$dir/start" <<'S'
 #!/bin/sh
 app=$(dirname "$(readlink -f "$0")")/app
+# 窓なし：Vim・Neovim を開いている間、スマホと合わせる
+if [ "${1:-}" = --sync ]; then ELECTRON_RUN_AS_NODE=1 exec "$app/almanote-app" "$app/resources/app.asar/dist/sync.mjs"; fi
 # 囲い（sandbox）を作れない設定の Linux（Ubuntu 24.04 など）では、それ無しで動かす
 if unshare -Ur true 2>/dev/null; then exec "$app/almanote-app" "$@"; else exec "$app/almanote-app" --no-sandbox "$@"; fi
 S
@@ -79,7 +81,12 @@ StartupWMClass=almanote-app
 D
 else
   xattr -dr com.apple.quarantine "$dest" 2>/dev/null || :
-  printf '#!/bin/sh\nexec "%s/Contents/MacOS/almanote" "$@"\n' "$dest" >"$cmd"
+  cat >"$cmd" <<S
+#!/bin/sh
+app="$dest/Contents"
+if [ "\${1:-}" = --sync ]; then ELECTRON_RUN_AS_NODE=1 exec "\$app/MacOS/almanote" "\$app/Resources/app.asar/dist/sync.mjs"; fi
+exec "\$app/MacOS/almanote" "\$@"
+S
   chmod +x "$cmd"
 fi
 if [ -n "${ALMANOTE_WAIT:-}" ]; then

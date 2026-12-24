@@ -32,6 +32,7 @@ test('週：もう書いてある日は、そのまとめの上で開く', async
   await page.locator('.datebtn').click()
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
   await expect(page.locator('.cm-line')).toHaveText(['•結論'])
+  await expect(page.locator('.cm-content')).toBeFocused()
   await page.keyboard.press('Enter')
   await page.keyboard.type('足す')
   await expect.poll(() => read(r, w)).toContain('- 結論\n- 足す\n')
