@@ -38,8 +38,11 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   }
   let list = parts()
   let at = 0
-  if (day) at = 0
-  else {
+  if (day) {
+    // 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
+    const wrote = stamp.latest(await app.store.entries(name) ?? [])
+    at = Math.max(0, wrote < 0 ? list.length - 1 : doc.blocks(lines).findLastIndex((b) => b.from <= wrote))
+  } else {
     // 今来た所から。無ければ、まだ書いていない最初の所から
     at = list.findIndex((x) => x.key === p.child)
     if (at < 0) at = list.findIndex((x) => !doc.sectionBody(lines, x.key).length)

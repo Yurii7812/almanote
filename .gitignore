@@ -5,3 +5,8 @@ release/
 *.keystore
 *.jks
 test-results/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/

@@ -28,11 +28,11 @@ export async function settingsView(app: App): Promise<View> {
     pick(t('明るさ'), 'theme', [['light', t('明るい')], ['dark', t('暗い')], ['system', app.host.platform === 'android' ? t('端末に合わせる') : t('PCに合わせる')]]),
     pick(t('書いた時刻'), 'time', on(t('出す'), t('隠す'))),
     pick(t('言語'), 'lang', [['ja', '日本語'], ['en', 'English'], ['ru', 'Русский']], true)]
-  const shape = [h2(t('形')),
+  const shape = [h2(app.phone ? t('書く') : t('形')),
     !app.phone && pick(t('書く時'), 'write', [['chat', t('チャット')], ['page', t('ページ')]]),
     !app.phone && pick(t('まとめる時'), 'sum', [['side', t('左右')], ['chat', t('チャット')]]),
     !app.phone && pick(t('ページでVimのキーを使う'), 'vim', on(t('使う'), t('使わない'))),
-    pick(t('1ブロックの行数'), 'lines', [[20, '20'], [30, '30'], [50, '50']]),
+    !app.phone && pick(t('1ブロックの行数'), 'lines', [[20, '20'], [30, '30'], [50, '50']]),
     pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない')))]
   const where = [h2(t('置き場所')),
     act(t('置き場所'), place, async () => { if (await app.host.choosePlace()) { app.toast(t('置き場所を変えました。前の中身は、前の所にそのままあります')); await app.today() } }),
@@ -44,6 +44,6 @@ export async function settingsView(app: App): Promise<View> {
   const el = h('div', { class: 'screen settings' },
     app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('設定')))
       : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
-    h('main', { class: 'scroll' }, h('div', { class: 'cols' }, h('div', null, looks, shape), h('div', null, where, manuals))))
+    h('main', { class: 'scroll' }, h('div', { class: 'cols' }, ...(app.phone ? [h('div', null, looks, manuals, shape, where)] : [h('div', null, looks, shape), h('div', null, where, manuals)]))))
   return { el, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
 }

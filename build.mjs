@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 mkdirSync('dist', { recursive: true })
 const o = { bundle: true, logLevel: 'warning', target: 'es2023', sourcemap: true }
 await Promise.all([
@@ -10,3 +10,11 @@ await Promise.all([
 copyFileSync('ui/index.html', 'dist/index.html')
 copyFileSync('ui/style.css', 'dist/style.css')
 copyFileSync('assets/almanote-icon.png', 'dist/icon.png')
+
+// スマホ：同じ画面に、頼み先（host.js）だけを足す
+const A = 'android/app/src/main/assets'
+mkdirSync(A, { recursive: true })
+await build({ ...o, sourcemap: false, target: 'es2022', entryPoints: ['android/host.ts'], outfile: `${A}/host.js`, platform: 'browser', format: 'iife' })
+copyFileSync('dist/ui.js', `${A}/ui.js`)
+copyFileSync('dist/style.css', `${A}/style.css`)
+writeFileSync(`${A}/index.html`, readFileSync('ui/index.html', 'utf8').replace('<script src="ui.js">', '<script src="host.js"></script><script src="ui.js">'))

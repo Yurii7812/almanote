@@ -31,6 +31,7 @@ function score(a: string, b: string): number {
   if (MID.test(a)) s += 4
   if (HEAD.test(b)) s += 6
   if (/^(っていう|という|思っ)/.test(b)) s -= 8
+  if (a.endsWith('も') && b.startsWith('いい')) s -= 8
   if (/[。？]$/.test(a)) s += 8
   else if (a.endsWith('、')) s += 4
   return s
@@ -54,4 +55,16 @@ export function wrapLine(t: string): string[] {
   for (let j = n; j > 0; j = best[j][1]) out.unshift(c.slice(best[j][1], j).join(''))
   return out
 }
-export const wrap = (text: string): string => text.split('\n').flatMap(wrapLine).join('\n')
+/** 改行した行の間に、空行を入れる。言い出しの言葉の前と、文が終わって何行か続いた所 */
+export function space(l: string[]): string[] {
+  const out = l.slice(0, 1)
+  let n = 1
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1]
+    if ((n >= 2 && HEAD.test(l[i])) || (n >= 3 && (END.test(a) || /[。？]$/.test(a))) || (n >= 5 && MID.test(a))) { out.push(''); n = 0 }
+    out.push(l[i])
+    n++
+  }
+  return out
+}
+export const wrap = (text: string): string => text.split('\n').flatMap((l) => space(wrapLine(l))).join('\n')

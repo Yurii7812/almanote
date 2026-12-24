@@ -53,6 +53,14 @@ export function join(e: Entry[]): string[] {
   })
 }
 
+/** 一番新しく書いた行。同じ時刻なら下の行。時刻がどこにも無ければ -1 */
+export function latest(e: Entry[]): number {
+  const ok = allowed(texts(e))
+  let at = -1
+  e.forEach((x, i) => { if (ok[i] && x.c && (at < 0 || x.c >= e[at].c!)) at = i })
+  return at
+}
+
 /** 消えた行の時刻の控え。元に戻した・動かした行に使う（null = 時刻が無かった） */
 export type Gone = Map<string, string | null>
 

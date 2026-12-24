@@ -8,6 +8,7 @@ import { diff } from '../core/diff.ts'
 import * as doc from '../core/doc.ts'
 import * as stamp from '../core/stamp.ts'
 import { toLines } from '../core/text.ts'
+import { wrap } from '../core/wrap.ts'
 
 const { NVIM, ALMANOTE_NVIM } = process.env
 let seed = +(process.env.SEED ?? 1)
@@ -15,6 +16,8 @@ const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; re
 const pick = <T>(a: T[]): T => a[rnd(a.length)]
 const POOL = ['', '', '', 'あ', 'い', 'うーん、', 'うーん、どうしよう', '---', '- りんご', '- りんごとみかん', '  - 牛乳', '> 引用', '1. 一', '## 見出し',
   '```', '| a |', '===', '<a id="7"></a>', '<a id="r2"></a>', '![サムネイル](attachments/a.png)', '　', '- ', '-', '    code', '\ttab', '𠮷野家', 'あ', 'か゛']
+
+const TALK = ['うーん、', '傘', 'どうしよう', 'かも', 'かもしれない', 'けど', 'けれど', 'でも', 'ただの', 'ただ', 'っていう話', 'っていう', 'だよね', 'から', 'ので', '。', '、', '？', '今日は', '朝から', '雨が降って', '部屋の片付けをしてた', '昔のノート', 'そういえば', '、あと', 'じゃあ', 'つまり', 'りんごが安かった', '思ってて', '𠮷野家', 'OK', ' ', '10', 'か\u3099', '見てたら', 'それでいい', 'https://a.jp/', '\n', '- ', 'する', 'です']
 
 test.skipIf(!NVIM || !ALMANOTE_NVIM)('Neovim 版と同じ結果になる', () => {
   const day = toLines(readFileSync('fixtures/vault/2026-12-24.md', 'utf8'))
@@ -34,7 +37,7 @@ test.skipIf(!NVIM || !ALMANOTE_NVIM)('Neovim 版と同じ結果になる', () =>
     if (!lines.length) lines.push('')
     const week = ['---', 'created: x', '---', '# 2026年', '']
     for (const n of ['2026-12-20', '2026-12-22', '2026-12-24', '2026-12-26']) if (rnd(2)) week.push(`# [${rnd(2) ? 'L' : 'x'}](${n}.md)${rnd(3) ? '' : ' 足した'}`, ...Array.from({ length: rnd(3) }, () => pick(['- a', '', 'b'])))
-    return { raw: base, lines, week, size: pick([30, 30, 3, 7]), name: pick(['2026-12-24', '2026-12-w4', '2026-12', '2026', 'index']) }
+    return { talk: Array.from({ length: rnd(70) }, () => pick(TALK)).join(''), raw: base, lines, week, size: pick([30, 30, 3, 7]), name: pick(['2026-12-24', '2026-12-w4', '2026-12', '2026', 'index']) }
   })
   const dir = mkdtempSync(join(tmpdir(), 'parity-'))
   writeFileSync(join(dir, 'in.json'), JSON.stringify(cases))
@@ -49,7 +52,7 @@ test.skipIf(!NVIM || !ALMANOTE_NVIM)('Neovim 版と同じ結果になる', () =>
     const marked = doc.ensureMarks(c.lines, c.size)
     const got: Record<string, unknown> = {
       hunks: diff(stamp.texts(e), c.lines).map((h) => [h.an ? h.a + 1 : h.a, h.an, h.bn ? h.b + 1 : h.b, h.bn]),
-      marked, clean: doc.clean(marked), head: doc.ensureHead(c.lines, c.name, 'x'),
+      wrap: wrap(c.talk), marked, clean: doc.clean(marked), head: doc.ensureHead(c.lines, c.name, 'x'),
       saved: stamp.join(stamp.update(e, c.lines, '2099-01-01T00:00:00')),
       section: doc.addSection(c.week, c.name, 'L'),
     }

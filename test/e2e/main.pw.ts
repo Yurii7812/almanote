@@ -158,7 +158,7 @@ test('AI の目次：崩れた返事でも壊れず、前に戻せる', async ()
   const r = await start({ size: [1280, 800], seed: (v) => day(v, today, Array.from({ length: 40 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '前の目次']]) })
   const { page } = r
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
-  await expect(page.locator('.sum .status')).toContainText('ブロック1')
+  await expect(page.locator('.sum .status')).toContainText('ブロック2')
   await page.getByRole('button', { name: 'AIで作る' }).click()
   await page.getByRole('button', { name: 'コピーする' }).click()
   await expect(page.locator('.note')).toHaveText('コピーしました')

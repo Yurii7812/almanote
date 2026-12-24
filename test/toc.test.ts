@@ -24,6 +24,8 @@ test('長い行だけ改行し、文字は変えない', () => {
   const t = '今日は朝から雨だったから洗濯はやめて部屋の片付けをしてたんだけど途中で昔のノートが出てきてつい読んじゃったなんか今と同じことで悩んでてちょっと笑った'
   const w = wrap(t)
   expect(w.replaceAll('\n', '')).toBe(t)
+  expect(w).toContain('\n\n')
+  expect(w).not.toContain('\n\n\n')
   expect(w.split('\n').length).toBeGreaterThan(2)
   for (const s of ['短い', '𠮷'.repeat(LONG), 'https://example.com/' + 'あ'.repeat(60), 'a'.repeat(90)]) expect(wrap(s)).toBe(s)
 })

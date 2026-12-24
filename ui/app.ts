@@ -71,13 +71,16 @@ export class App {
     this.settings = { ...DEFAULTS, ...await this.host.settings() }
     this.state = await this.host.state()
     this.apply()
+    this.host.onDark?.(() => this.apply())
     this.host.onChange(() => void this.view?.refresh?.())
   }
   apply(): void {
     setLang(this.settings.lang)
     const r = document.documentElement
     r.dataset.size = this.settings.size
-    r.dataset.theme = this.settings.theme
+    const dark = this.host.dark?.()
+    r.dataset.theme = this.settings.theme === 'system' && dark !== undefined ? (dark ? 'dark' : 'light') : this.settings.theme
+    void this.host.bars?.(r.dataset.theme === 'dark')
     r.classList.toggle('no-time', !this.settings.time)
   }
   async set(s: Partial<Settings>): Promise<void> {

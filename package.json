@@ -10,7 +10,8 @@
     "test": "vitest run",
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
-    "test:e2e": "node build.mjs && xvfb-run -a env ALMANOTE_HEADLESS=1 nice playwright test"
+    "test:e2e": "node build.mjs && xvfb-run -a env ALMANOTE_HEADLESS=1 nice playwright test",
+    "test:android": "playwright test -c playwright.android.config.ts"
   },
   "author": "Yurii7812",
   "homepage": "https://github.com/Yurii7812/almanote",

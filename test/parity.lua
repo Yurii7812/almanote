@@ -20,6 +20,7 @@ for i, c in ipairs(cases) do
     clean = on(marked, doc.clean),
     head = on(c.lines, function(b) doc.ensure_head(b, c.name, 'x') end),
     saved = stamp.join(stamp.update(e, c.lines, '2099-01-01T00:00:00')),
+    wrap = require('almanote.wrap').wrap(c.talk),
     section = on(c.week, function(b) doc.add_section(b, c.name, 'L') end),
   }
 end
