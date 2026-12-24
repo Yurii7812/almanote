@@ -15,6 +15,11 @@ export class Dot extends WidgetType {
   eq(o: Dot) { return o.d === this.d }
   toDOM() { return h('span', { class: `dot d${Math.min(this.d, 3)}`, 'aria-hidden': 'true' }, '•') }
 }
+class Hint extends WidgetType {
+  constructor(readonly s: string) { super() }
+  eq(o: Hint) { return o.s === this.s }
+  toDOM() { return h('span', { class: 'hint', 'aria-hidden': 'true' }, this.s) }
+}
 const lead = (s: string) => /^ */.exec(s)![0].length
 const depthOf = (s: string) => Math.min(Math.floor(lead(s) / 2), DEPTH - 1)
 
@@ -58,13 +63,16 @@ export function outdent(v: EditorView): boolean {
 }
 
 /** 目次の、ブロックの見出し。押すとそのブロックへ */
-export interface Heads { all(): number[]; label(id: number): string; pick(id: number): void }
+export interface Heads { all(): number[]; label(id: number): { time?: string; text: string }; pick(id: number): void }
+/** ブロックの見出し：書いた時刻と、書き出しの言葉 */
+export const head = (id: string | number, l: { time?: string; text: string }, now: boolean, pick: () => void): HTMLElement =>
+  h('button', { type: 'button', tabindex: -1, class: 'blockhead', 'data-id': id, 'aria-current': now ? 'true' : undefined, onmousedown: (e: Event) => e.preventDefault(), onclick: pick }, l.time && h('time', null, l.time), h('span', null, l.text))
 class Head extends WidgetType {
-  constructor(readonly ids: number[], readonly now: number, readonly o: Heads) { super() }
-  eq(x: Head) { return x.now === this.now && x.ids.join() === this.ids.join() }
+  readonly words: string
+  constructor(readonly ids: number[], readonly now: number, readonly o: Heads) { super(); this.words = JSON.stringify(ids.map((i) => o.label(i))) }
+  eq(x: Head) { return x.now === this.now && x.ids.join() === this.ids.join() && x.words === this.words }
   toDOM() {
-    return h('div', { class: 'heads' }, this.ids.map((id) => h('button', { type: 'button', tabindex: -1, class: 'blockhead', 'aria-current': id === this.now ? 'true' : undefined,
-      onmousedown: (e: Event) => e.preventDefault(), onclick: () => this.o.pick(id) }, this.o.label(id))))
+    return h('div', { class: 'heads' }, this.ids.map((id) => head(id, this.o.label(id), id === this.now, () => this.o.pick(id))))
   }
   ignoreEvent() { return true }
 }
@@ -111,6 +119,11 @@ export function bullets(o: { lines: Line[]; id?: () => number; heads?: Heads; la
       extensions: [
         annotations, history(), look, o.heads ? headField : [], EditorView.lineWrapping,
         o.hint ? placeholder(o.hint) : [],
+        // まだ何も書いていない所の1行目に、書く所だと分かるように
+        o.hint ? EditorView.decorations.compute(['doc', notes], (s) => {
+          if (!s.doc.length) return Decoration.none
+          return Decoration.set(rows(s).flatMap((r, i) => (r.head !== undefined && !filled(r.text) ? [Decoration.widget({ widget: new Hint(o.hint!), side: 1 }).range(s.doc.line(i + 1).to)] : [])))
+        }) : [],
         EditorView.contentAttributes.of({ 'aria-label': o.label, spellcheck: 'false' }),
         Prec.high(keymap.of([
           ...(o.keys ?? []).map((k) => ({ key: k.key, run: k.run, shift: k.shift })),

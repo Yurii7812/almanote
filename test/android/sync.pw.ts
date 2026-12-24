@@ -1,10 +1,12 @@
 // 画面版と仮のスマホを、本当につないで合わせる
 import { expect, test, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { read, start } from '../e2e/helper.ts'
-import { ADB, body, DIR, file, kill, open, PKG, say, SERIAL, sh, snap, today, unhook, wipe } from './helper.ts'
+import { ADB, adb, body, DIR, file, kill, open, PKG, say, SERIAL, sh, snap, today, unhook, wipe } from './helper.ts'
 test.afterAll(unhook)
 
 const usb = { ALMANOTE_ADB: ADB, ALMANOTE_SERIAL: SERIAL }
@@ -82,4 +84,48 @@ test('QR でつなぐ → 両方の言葉が入る → 書くと届く → 窓�
   expect(file()).toBe(read(r, today))
   bg.stdin.end() // Vim が終わると、これも終わる
   expect(await gone).toBe(0)
+})
+
+test('USB：つなぐだけで、入れる → スマホで許す → 合う → 新しくする', async () => {
+  test.skip(!process.env.APK, 'APK を渡した時だけ')
+  wipe()
+  adb('uninstall', PKG)
+  // 公開しているページの代わり
+  const apk = readFileSync(process.env.APK!), now = JSON.parse(readFileSync('package.json', 'utf8')).version as string
+  let version = now
+  const web = createServer((q, r) => { r.end(q.url === '/VERSION' ? version : q.url === '/SHA256SUMS' ? `${createHash('sha256').update(apk).digest('hex')}  almanote.apk\n` : apk) })
+  await new Promise<void>((f) => web.listen(0, '127.0.0.1', f))
+  const r = await start({ size: [1100, 900], env: { ...usb, ALMANOTE_APP_URL: `http://127.0.0.1:${(web.address() as { port: number }).port}` } }), { page } = r
+  await page.getByRole('textbox', { name: '今日に書く' }).fill('PCの文'); await page.keyboard.press('Enter')
+  await settings(page)
+  await page.getByRole('button', { name: 'スマホと合わせる' }).click()
+  await expect(page.getByText('アプリはまだ入っていません')).toBeVisible({ timeout: 15000 })
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/pc-usb.png` })
+  await page.getByRole('button', { name: 'アプリを入れる' }).click()
+  await expect(page.getByText('スマホの画面で「合わせる」を押してください。')).toBeVisible({ timeout: 90000 })
+  const p = await open(false)
+  await expect(p.locator('.ask')).toBeVisible({ timeout: 10000 })
+  snap('ask')
+  expect(sh(`ls ${DIR} 2>/dev/null || true`)).not.toContain(today) // 許すまでは、何も行き来しない
+  await p.locator('.ask .dark').click()
+  await p.waitForTimeout(500)
+  await expect(p.locator('.first')).toHaveCount(0)
+  await expect.poll(body, { timeout: 20000 }).toContain('PCの文')
+  await expect(page.getByText(/最後に合わせた時刻 \d\d:\d\d/)).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('button', { name: '今すぐ合わせる' })).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: 'アプリを新しくする' }).click()
+  await expect(page.getByText('今のが最新です')).toBeVisible({ timeout: 15000 })
+  // 新しい版があれば入れ直し、書いたものと組は残る
+  version = '99.0.0'
+  await page.getByRole('button', { name: 'アプリを新しくする' }).click()
+  await expect(page.getByText('新しくしました')).toBeVisible({ timeout: 90000 })
+  expect(body()).toContain('PCの文')
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: '今日に書く' }).fill('あとから'); await page.keyboard.press('Enter')
+  await settings(page)
+  await page.getByRole('button', { name: 'スマホと合わせる' }).click()
+  await page.getByRole('button', { name: '今すぐ合わせる' }).click()
+  await expect.poll(body, { timeout: 25000 }).toContain('あとから')
+  await r.app.close()
+  web.close()
 })

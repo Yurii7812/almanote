@@ -58,8 +58,8 @@ export async function searchView(app: App): Promise<View> {
     if (x.section) { const s = doc.sections(l).find((y) => y.name === x.section); if (s) { from = s.at + 1; to = s.end } }
     const text = body(l.slice(from, to), app.links, from, words())
     fill(side, h('div', { class: 'ctxhead' }, h('span', { class: 'grow' }, `${x.name}${x.block !== undefined ? `(${x.block})` : ''}`),
-      !linking && h('button', { type: 'button', class: 'btn', onclick: () => answer(x) }, t('返事を書く')),
-      h('button', { type: 'button', class: 'btn', onclick: () => void open(x) }, linking ? t('リンクを入れる') : dates.kind(x.name) === 'day' ? t('この日を開く') : t('開く'))), h('div', { class: 'ctx' }, text))
+      !linking && iconButton('reply', t('返事を書く'), () => answer(x)),
+      linking ? h('button', { type: 'button', class: 'btn', onclick: () => void open(x) }, t('リンクを入れる')) : iconButton('next', dates.kind(x.name) === 'day' ? t('この日を開く') : t('開く'), () => void open(x))), h('div', { class: 'ctx' }, text))
     side.querySelector(`[data-i="${x.at}"]`)?.scrollIntoView({ block: 'center' })
     list.children[i]?.scrollIntoView({ block: 'nearest' })
   }

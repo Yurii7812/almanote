@@ -24,7 +24,7 @@ test('スマホの並び', async () => {
   expect(await page.evaluate(fits)).toBe(true)
   await page.getByRole('button', { name: '終わる' }).click()
   await page.locator('.datebtn').click()
-  await expect(page.locator('.tabs')).toBeVisible()
+  await expect(page.locator('.upper')).toBeVisible()
   expect(await page.locator('.sections section').count()).toBe(dates.parent(ago(1)) === dates.parent(today) ? 2 : 1)
   if (shot) await page.screenshot({ path: `${shot}/p-week.png` })
   expect(await page.evaluate(fits)).toBe(true)

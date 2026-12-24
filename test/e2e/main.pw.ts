@@ -39,7 +39,7 @@ test('1日分を書く → まとめる → 週へ上がる → 週をまとめ�
 
   await page.locator('.datebtn').click()
   await expect(page.locator('.sections section')).toHaveCount(1)
-  await expect(page.locator('.sections')).toContainText('まだ書いていない')
+  await expect(page.getByRole('button', { name: 'まだ書いていない' })).toHaveCount(1)
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
   await expect(page.locator('.read')).toContainText('傘は持たない')
   await page.locator('.write .cm-content').click()
@@ -159,7 +159,7 @@ test('AI の目次：崩れた返事でも壊れず、前に戻せる', async ()
   const r = await start({ size: [1280, 800], seed: (v) => day(v, today, Array.from({ length: 40 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '前の目次']]) })
   const { page } = r
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
-  await expect(page.locator('.sum .status')).toContainText('ブロック2')
+  await expect(page.locator('.sum .status')).toContainText('2 / 2')
   await page.getByRole('button', { name: 'AIで作る' }).click()
   await page.getByRole('button', { name: 'コピーする' }).click()
   await expect(page.locator('.note')).toHaveText('コピーしました')

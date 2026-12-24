@@ -5,6 +5,7 @@ import { h } from './dom.ts'
 import { choice, iconButton } from './head.ts'
 import { t } from './lang.ts'
 import { when } from './pair.ts'
+import { practice } from './practice.ts'
 
 export async function settingsView(app: App): Promise<View> {
   const s = app.settings
@@ -64,11 +65,11 @@ export async function settingsView(app: App): Promise<View> {
     } catch (x) { fail(x) }
   })
   const fail = (x: unknown) => { console.warn(x); update.textContent = t('確かめる'); update.disabled = false; app.toast(t('新しい版を取ってこられませんでした')) }
-  const about = now ? [h2(t('使い方')), row(`${t('新しい版')}（${t('今は {0}', now)}）`, update)] : []
+  const about = now ? [h2(t('使い方')), act(t('練習'), t('始める'), () => void practice(app)), row(`${t('新しい版')}（${t('今は {0}', now)}）`, update)] : []
   const leave = () => void app.leave()
   const el = h('div', { class: 'screen settings' },
     app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('設定')))
-      : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
+      : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), iconButton('close', t('閉じる'), leave)),
     h('main', { class: 'scroll' }, h('div', { class: 'cols' }, ...(app.phone ? [h('div', null, looks, manuals, shape, where, about)] : [h('div', null, looks, shape), h('div', null, where, manuals, about)]))))
   return { el, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
 }

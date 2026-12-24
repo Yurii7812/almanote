@@ -1,17 +1,16 @@
 // スマホと合わせる受け口。画面版からも、窓なし（Vim・Neovim から）でも、同じものが動く。
 // 同時に動いても、口を開けるのは1つだけ。その1つが終わると、残りが代わる
-import { execFile } from 'node:child_process'
 import { createSocket, type Socket } from 'node:dgram'
-import { existsSync } from 'node:fs'
 import { createServer, type Server as Http } from 'node:http'
-import { homedir, hostname, networkInterfaces } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { hostname, networkInterfaces } from 'node:os'
+import { join } from 'node:path'
 import * as dates from '../core/dates.ts'
 import type { Paired } from '../core/host.ts'
 import { hash } from '../core/sync.ts'
 import { Key, pairText, random, Server, tagOf, toB64, type Desk } from '../core/wire.ts'
 import type { Config } from './config.ts'
 import { readText, writeText, type Vault } from './files.ts'
+import * as phone from './phone.ts'
 
 interface Phone { key: string; name: string; last?: string }
 /** waiting = QR を出している間だけの鍵。until を過ぎたら使えない */
@@ -62,7 +61,7 @@ export class SyncServer {
     const need = s.phones.length > 0 || (s.waiting !== undefined && s.waiting.until > Date.now())
     if (!need) { this.shut(); return }
     if (!this.http) await this.listen(s.port!)
-    if (this.http && s.usb) await reverse(s.port!)
+    if (this.http && s.usb) await phone.reverse(s.port!)
   }
   private async listen(port: number): Promise<void> {
     if (this.closed) return
@@ -130,7 +129,7 @@ export class SyncServer {
   async uninvite(): Promise<void> { if ((await this.load()).waiting) await this.edit((s) => { delete s.waiting }) }
   async paired(): Promise<Paired> {
     const s = await this.load()
-    return { usb: !!s.usb, phones: await Promise.all(s.phones.map(async (p) => ({ id: (await Key.of(p.key)).id, name: p.name, last: p.last }))) }
+    return { phones: await Promise.all(s.phones.map(async (p) => ({ id: (await Key.of(p.key)).id, name: p.name, last: p.last }))) }
   }
   async forget(id: string): Promise<void> {
     const gone = await Promise.all((await this.load()).phones.map(async (p) => [(await Key.of(p.key)).id, p.key]))
@@ -138,11 +137,13 @@ export class SyncServer {
     await this.edit((s) => { s.phones = s.phones.filter((p) => p.key !== key) })
     if (key) this.servers.delete(key)
   }
-  /** USB でも合わせる。adb が無ければ 'none'、つながったスマホが無ければ 'empty' */
-  async usb(on: boolean): Promise<'ok' | 'none' | 'empty'> {
-    if (on && !adb()) return 'none'
-    await this.edit((s) => { s.usb = on })
-    return !on || await reverse((await this.load()).port!) ? 'ok' : 'empty'
+  /** USB でつないだスマホと合わせる。まだ組になっていなければ、合わせるかをスマホで聞く */
+  async usb(serial: string, pair: boolean): Promise<void> {
+    const text = pair ? await this.invite() : undefined
+    await this.edit((s) => { s.usb = true })
+    await this.start()
+    if (!await phone.reverse((await this.load()).port!)) throw new Error('adb')
+    await phone.open(serial, text)
   }
 }
 
@@ -153,20 +154,3 @@ const freePort = () => new Promise<number>((ok, no) => {
 })
 const addresses = () => Object.entries(networkInterfaces()).filter(([n]) => !/^(docker|br-|veth|virbr|vmnet|vEthernet)/.test(n))
   .flatMap(([, l]) => l ?? []).filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map((a) => a.address).slice(0, 6)
-
-// ---- USB（adb reverse） ----
-function adb(): string | undefined {
-  if (process.env.ALMANOTE_ADB) return process.env.ALMANOTE_ADB
-  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb', h = homedir()
-  return [...(process.env.PATH ?? '').split(delimiter), join(process.env.ANDROID_HOME ?? '/', 'platform-tools'), join(h, 'Android/Sdk/platform-tools'), join(h, 'Library/Android/sdk/platform-tools'),
-    join(process.env.LOCALAPPDATA ?? '/', 'Android/Sdk/platform-tools'), '/opt/homebrew/bin', '/usr/local/bin'].filter(Boolean).map((d) => join(d, exe)).find((p) => existsSync(p))
-}
-const run = (a: string[]) => new Promise<string>((f) => { const x = adb(); if (!x) f(''); else execFile(x, a, { timeout: 8000, windowsHide: true }, (e, out) => f(e ? '' : out || 'ok')) })
-/** USB のスマホから、この PC の口に届くようにする */
-async function reverse(port: number): Promise<boolean> {
-  const l = (await run(['devices'])).split('\n').map((x) => /^(\S+)\tdevice$/.exec(x.trim())?.[1]).filter((x) => x !== undefined)
-    .filter((x) => !process.env.ALMANOTE_SERIAL || x === process.env.ALMANOTE_SERIAL)
-  let any = false
-  for (const s of l) if (await run(['-s', s, 'reverse', `tcp:${port}`, `tcp:${port}`])) any = true
-  return any
-}

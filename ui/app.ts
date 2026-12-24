@@ -40,8 +40,8 @@ export type Place =
 export interface Reply { name: string; at: number; line: string; time?: string; id?: string }
 
 export class App {
-  readonly host: Host
-  readonly store: Store
+  host: Host
+  store: Store
   settings: Settings = { ...DEFAULTS }
   state: Record<string, string> = {}
   /** 今書いている日。0時を過ぎても、区切るか開き直すまでは同じ日 */
@@ -144,6 +144,19 @@ export class App {
   /** 戻る。戻る先が無ければ今日へ */
   async leave(): Promise<void> { if (!await this.back()) await this.today() }
   /** 今日のジャーナルへ。日付が変わっていれば、新しい日になる */
+  /** 練習の間だけ、別の置き場所で動かす。返ってきたものを呼ぶと元に戻る。設定は同じものを使う */
+  async borrow(other: Host): Promise<() => Promise<void>> {
+    await this.flush()
+    const { host, store, state } = this
+    const swap = async (h: Host, s: Store, t: Record<string, string>) => {
+      this.host = h; this.store = s; this.state = t
+      this.reply = undefined; this.spots.clear(); this.search = { q: '', scope: 'all', pick: 0, top: 0 }
+      this.root.querySelectorAll('textarea').forEach((x) => { x.value = '' })
+      await this.today()
+    }
+    await swap(other, new Store(other), {})
+    return async () => { await this.flush(); await swap(host, store, state) }
+  }
   async today(): Promise<void> {
     this.writing = dates.today()
     this.past = []

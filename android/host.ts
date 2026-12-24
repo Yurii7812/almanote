@@ -10,9 +10,9 @@ const call = (name: string, ...a: unknown[]) => new Promise<unknown>((ok, no) =>
   wait.set(id, [ok, no])
   Native.call(id, name, JSON.stringify(a.map((x) => x ?? null)))
 })
-const on: Record<string, (() => void)[]> = { change: [], dark: [] }
+const on: Record<string, (() => void)[]> = { change: [], dark: [], asked: [] }
 const NAMES = ['list', 'read', 'write', 'settings', 'saveSettings', 'state', 'saveState', 'openAttachment', 'openUrl', 'copy', 'paste',
-  'manual', 'saveManual', 'place', 'choosePlace', 'openBackup', 'bars', 'version', 'newVersion', 'update', 'phone'] as const
+  'manual', 'saveManual', 'place', 'choosePlace', 'openBackup', 'bars', 'version', 'newVersion', 'update', 'phone', 'asked'] as const
 const base64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
   const r = new FileReader()
   r.onload = () => ok((r.result as string).split(',')[1] ?? '')
@@ -46,6 +46,7 @@ const host = {
   onChange: (f: () => void) => { on.change.push(f) },
   dark: () => Native.dark(),
   onDark: (f: () => void) => { on.dark.push(f) },
+  onAsked: (f: () => void) => { on.asked.push(f) },
   // Kotlin から呼ばれる
   fire: (k: string) => on[k].forEach((f) => f()),
   done: (id: number, v: unknown, error?: string) => {

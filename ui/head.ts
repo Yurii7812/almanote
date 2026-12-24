@@ -40,6 +40,22 @@ export function layers(app: App, name: () => string, go?: (k: dates.Kind) => unk
   const kind = dates.kind(name())
   return h('nav', { class: 'tabs' }, LAYERS.map(([k, l]) => h('button', {
     type: 'button', 'aria-current': k === kind ? 'page' : undefined,
-    onclick: async () => { if (k === kind) return; if (go) return void go(k); if (k === 'day') return app.today(); await app.go({ v: 'upper', name: await near(app, name(), k), focus: name() }) },
+    onclick: async () => { if (k === kind && (go || k !== 'day')) return; if (go) return void go(k); if (k === 'day') return app.today(); await app.go({ v: 'upper', name: await near(app, name(), k), focus: name() }) },
   }, k === 'index' ? l : t(l))))
 }
+
+/** 同じ階層の前・次。どの画面でも、同じ場所に出す */
+export function steps(app: App, name: () => string): { el: HTMLElement; paint(): Promise<void> } {
+  const go = (d: 'prev' | 'next') => async () => { const to = (await beside())[d]; if (to) await app.jump(to) }
+  const beside = async () => {
+    const n = name(), k = dates.kind(n), all = (await app.store.names()).filter((x) => dates.kind(x) === k)
+    if (k === 'day' && !all.includes(app.writing)) all.unshift(app.writing)
+    return { prev: all.find((x) => x < n), next: all.filter((x) => x > n).at(-1) }
+  }
+  const prev = iconButton('back', t('前へ'), () => void go('prev')()), next = iconButton('next', t('次へ'), () => void go('next')())
+  const paint = async () => { const b = await beside(); prev.disabled = !b.prev; next.disabled = !b.next }
+  void paint()
+  return { el: h('div', { class: 'steps' }, prev, next), paint }
+}
+/** スマホの2段目。日・週・月・年・index と、前・次 */
+export const second = (...kids: (Node | false | undefined)[]): HTMLElement => h('div', { class: 'second' }, kids)

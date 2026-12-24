@@ -22,7 +22,9 @@ export const DEFAULTS: Settings = {
 }
 export type Manual = 'toc' | 'writing'
 /** PC と合わせているスマホ */
-export interface Paired { usb: boolean; phones: { id: string; name: string; last?: string }[] }
+export interface Paired { phones: { id: string; name: string; last?: string }[] }
+/** USB でつながっているスマホ。allowed = スマホで「許可」を押した。version = 入っている almanote */
+export interface UsbPhone { serial: string; name: string; allowed: boolean; version?: string }
 
 export interface Files {
   list(): Promise<string[]>
@@ -60,11 +62,18 @@ export interface Host extends Files {
   uninvite?(): Promise<void>
   paired?(): Promise<Paired>
   forget?(id: string): Promise<void>
-  usb?(on: boolean): Promise<'ok' | 'none' | 'empty'>
+  /** USB でつながっているスマホ。adb が無ければ null */
+  usbPhones?(): Promise<UsbPhone[] | null>
+  /** 新しい版を入れる。now = 入っている版。'latest' = もう新しい、'key' = 違う鍵のものが入っている */
+  usbInstall?(serial: string, now?: string): Promise<'ok' | 'latest' | 'key'>
+  usbSync?(serial: string, pair: boolean): Promise<void>
   /** スマホだけ：PC と合わせる時に使う */
   side?: Side
   keep?: Keep
   phone?(): Promise<string>
+  /** USB で PC から頼まれた組。1回だけ返る */
+  asked?(): Promise<string | null>
+  onAsked?(f: () => void): void
   post?(url: string, body: Uint8Array): Promise<Uint8Array>
   /** 同じ Wi-Fi の中で PC を探す。返事をした住所 */
   find?(port: number, ask: Uint8Array): Promise<string[]>

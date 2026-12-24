@@ -1,5 +1,6 @@
 // 新しい版。確かめるのは押した時だけ。入れるのは install-app.sh / .ps1 に任せる
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +23,18 @@ export async function check(now: string): Promise<string | null> {
   const v = (await get(`${BASE}/VERSION`)).trim()
   if (!/^\d+\.\d+\.\d+$/.test(v)) throw new Error('VERSION')
   return newer(v, now) ? v : null
+}
+/** スマホのアプリ。now より新しければ落として、中身を確かめてから渡す */
+export async function apk(now?: string): Promise<{ file: string; dir: string } | null> {
+  if (!await check(now ?? '0.0.0')) return null
+  const want = (await get(`${BASE}/SHA256SUMS`)).split('\n').find((x) => x.endsWith('  almanote.apk'))?.split(' ')[0]
+  const r = await fetch(`${BASE}/almanote.apk`, { cache: 'no-store', signal: AbortSignal.timeout(300_000) })
+  if (!r.ok) throw new Error(`${r.status}`)
+  const b = Buffer.from(await r.arrayBuffer())
+  if (createHash('sha256').update(b).digest('hex') !== want) throw new Error('sha256')
+  const dir = await mkdtemp(join(tmpdir(), 'almanote-')), file = join(dir, 'almanote.apk')
+  await writeFile(file, b)
+  return { file, dir }
 }
 /** 落として確かめる所まで済んだら返る。その後アプリを閉じると、入れ替えて開き直す */
 export async function install(): Promise<void> {

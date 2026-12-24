@@ -38,7 +38,7 @@ irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install-app.ps1 | 
 あとは、同じ Wi-Fi にいて両方が開いていれば、勝手に合います。別々に書いた言葉は、どちらも残ります。やりとりは、その2台だけの鍵で暗号にしています。
 
 - パソコンの方は、画面版のほか、[Neovim 版・Vim 版](https://github.com/Yurii7812/almanote.nvim)を開いている間も合います（Linux・Mac。画面版も入れておきます）
-- Wi-Fi が無い時は、USB でも合います。「USBでも合わせる」を押すと、手順が出ます
+- USB でつなぐと、PC の「スマホと合わせる」から、スマホのアプリを入れる・新しくする・合わせることができます（QR は要りません）
 
 `install.sh` と `install.ps1` は、名前が変わる前の Neovim 版が `almanote --update` で取りに来るファイルです。消すと、更新が止まる人が出ます。
 

@@ -118,7 +118,7 @@ img { max-width: 100%; max-height: 60vh; border-radius: 8px; display: block; cur
 .tabs button { min-width: 44px; height: 60px; padding: 0 10px; font-weight: 500; color: var(--sub); border-bottom: 3px solid transparent }
 .tabs button[aria-current=page] { color: var(--fg); border-color: var(--fg) }
 .col { max-width: 808px; margin: 0 auto; padding: 12px 24px }
-.steps { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 4px } .steps .sub { color: var(--sub); font-size: .875rem }
+.steps { display: flex; flex: none } .steps .ic { width: 40px }
 .sections section { display: flex; gap: 24px; padding: 10px 0; border-bottom: 1px solid var(--line) }
 .sections h2 { width: 64px; flex: none; font-size: 1.25rem; line-height: 1.5 } .sections h2 small { font-size: .875rem; font-weight: 400; color: var(--sub) }
 .sections h2 button { font-weight: 700; text-align: left; min-height: 32px; white-space: nowrap }
@@ -126,26 +126,25 @@ img { max-width: 100%; max-height: 60vh; border-radius: 8px; display: block; cur
 
 /* まとめる */
 .two { flex: 1; min-height: 0; display: grid }
-.sum .left, .sum .write { min-width: 0; min-height: 0; padding: 28px 40px 12px; display: flex; flex-direction: column }
+.sum .left, .sum .write { min-width: 0; min-height: 0; padding: 12px 32px 12px; display: flex; flex-direction: column }
 .sum .write { overflow-y: auto; display: block }
 .split { background: var(--mid); cursor: col-resize; position: relative; touch-action: none } .split::after { content: ''; position: absolute; inset: 0 -6px }
-.status { min-height: 1.75em; display: flex; justify-content: space-between; font-size: .875rem; color: var(--sub); margin-bottom: 12px }
+.status { min-height: 44px; display: flex; align-items: center; font-size: .875rem; font-weight: 700; color: var(--sub); margin-bottom: 8px } .status .at { min-width: 3.5em; text-align: center; color: var(--rule) } .status .btn { font-size: .875rem }
 .read { flex: 1; min-height: 0; overflow-y: auto; font-size: 1.0625rem; line-height: 1.9; scrollbar-width: none; position: relative } .read::-webkit-scrollbar { display: none }
 .read h3 { font-size: 1.0625rem; margin-top: 1rem } .read h3:first-child { margin-top: 0 }
 .more { flex: none; min-height: 1.6rem; font-size: .8125rem; color: var(--sub); text-align: center }
-.sum .left .status span:first-child { color: var(--rule); font-weight: 700 }
 .ghost { position: absolute !important; visibility: hidden; height: auto !important; max-height: none !important; overflow: visible !important; pointer-events: none }
 .sum .left, .sum.chat .card { position: relative }
-.blockhead { display: block; width: 100%; text-align: left; font-size: .8125rem; color: var(--sub); min-height: 28px; padding: 6px 0 2px; border-radius: 4px } .blockhead:hover { color: var(--fg) }
-.blockhead[aria-current] { color: var(--rule); font-weight: 700 }
-.write h2 { font-size: .875rem; color: var(--sub); margin-bottom: 12px } .write h3 { font-size: 1.0625rem; margin-top: 16px }
+.blockhead { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left; font-size: .8125rem; color: var(--sub); min-height: 32px; padding: 6px 10px; border-radius: 6px; margin: 2px 0 } .blockhead:hover { color: var(--fg) }
+.blockhead time { flex: none; font-variant-numeric: tabular-nums } .blockhead span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+.blockhead[aria-current] { color: var(--rule); font-weight: 700; background: color-mix(in srgb, var(--rule) 11%, transparent) }
+.hint { color: var(--faint); pointer-events: none }
+.write h2 { font-size: .875rem; color: var(--sub); margin: 0 } .write h3 { font-size: 1.0625rem; margin-top: 16px }
 .write .part { font-size: 1.0625rem } .write .part:not(.now) { cursor: pointer }
-.foot { flex: none; border-top: 1px solid var(--line); padding: 12px 24px; display: flex; align-items: center; gap: 12px } .foot .btn { min-height: 44px; font-size: .94rem }
-.keys { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .8125rem; color: var(--sub) }
-.sum.chat .card { flex: 1; min-height: 0; padding: 16px 24px 0; display: flex; flex-direction: column; width: 100%; max-width: 808px; margin: 0 auto }
-.sum.chat .read { flex: 0 1 auto; border: 1px solid var(--edge); border-radius: 18px; padding: 10px 16px; width: 86% }
-.writebar { flex: none; border-top: 1px solid var(--mid); padding: 6px 24px 12px } .writebar > * { max-width: 760px; margin-left: auto; margin-right: auto } .writebar .status { margin-bottom: 4px; font-size: .8125rem }
-.mine { width: fit-content; max-width: min(80%, 620px) !important; margin-right: max(0px, calc((100% - 760px) / 2)) !important; margin-bottom: 12px !important; background: var(--mine); border-radius: 15px 15px 5px 15px; padding: 8px 14px; max-height: 26vh; overflow-y: auto; cursor: pointer }
+.sum.chat .card { flex: 1; min-height: 0; padding: 12px 24px 0; display: flex; flex-direction: column; align-items: center; background: var(--wall) var(--doodle) 0 0 / 420px }
+.sum.chat .read { flex: 0 1 auto; background: var(--mine); border-radius: 15px; box-shadow: 0 1px 2px rgb(0 0 0 / .25); padding: 10px 16px; width: 100%; max-width: 760px } .sum.chat .more { font-weight: 600; color: var(--fg) }
+.writebar { flex: none; border-top: 1px solid var(--mid); padding: 6px 24px 12px } .writebar > * { max-width: 760px; margin-left: auto; margin-right: auto } .writebar .status { margin-bottom: 2px }
+.mine { overflow-y: auto; cursor: pointer; margin-bottom: 8px !important; position: relative } .mine .li, .mine > .group > .ln { margin-left: 10px }
 .mine .fixing { outline: 2px solid var(--d1); border-radius: 6px }
 .field { position: relative; flex: 1; min-width: 0; display: flex } .field textarea { width: 100% } .field .dot { position: absolute; top: 9px }
 
@@ -199,11 +198,23 @@ dialog { color: var(--fg); background: var(--bg) }
 .phone .reply { padding: 0 8px 8px } .phone .writebar .status { padding: 0 8px }
 .phone .tabs { border-bottom: 1px solid var(--line); padding: 0 6px; flex: none } .phone .tabs button { height: 44px }
 .phone .col { padding: 10px 16px } .phone .btn { min-height: 44px } .phone .sections section { gap: 8px } .phone .sections h2 { width: 60px; font-size: 1.125rem } .phone .sections section:has(h2 button:not(:has(small))) h2 { width: 76px } .phone .sections .in { font-size: 1rem }
-.phone .sum.chat .card { padding: 16px 16px 0 } .phone .sum.chat .read { width: 90%; font-size: 1rem; line-height: 1.7 } .phone .mine { margin-right: 8px !important; max-height: 30vh }
+.phone .sum.chat .card { padding: 10px 12px 0 } .phone .sum.chat .read { font-size: 1rem; line-height: 1.7 }
 .phone .sum h1 { flex: 0 1 auto } .phone .top > .btn { margin-right: 4px }
 .phone .search .top input { flex: 1; margin-right: 4px; height: 44px } .phone .search .two { grid-template-columns: 1fr } .phone .search .left { border: 0 } .phone .hit { padding: 10px 8px 10px 16px } .phone .count { padding-left: 16px }
 .phone .cols { grid-template-columns: 1fr; padding: 0 16px 32px } .phone .steps3 { padding: 0 16px } .phone .setrow { min-height: 44px }
 .phone .manualbox { padding: 8px 16px } .phone .toast { bottom: 84px; width: max-content }
-@media (max-height: 480px) { .phone .mine { max-height: 3.4rem } }
 .pair { max-width: 640px; margin: 0 auto; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px } .pair .qr { width: min(280px, 100%); image-rendering: pixelated; align-self: center } .pair .cam { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #000 }
 .pair p { margin: 0; line-height: 1.7 } .pair ol { margin: 0; padding-left: 1.5em; line-height: 1.9 } .pair .row { display: flex; gap: 12px } .pair .row .btn { flex: 1 } .pair .note:empty { display: none }
+.pair h2 { margin: 12px 0 -8px; font-size: 1.0625rem } .usb { display: flex; flex-direction: column; gap: 12px } .pair .note { min-height: 0; padding: 0 }
+.ask { max-width: min(420px, calc(100vw - 32px)); border: 1px solid var(--mid); border-radius: 14px; background: var(--bg); color: var(--fg); padding: 20px; margin: auto } .ask p { margin: 0 0 16px; line-height: 1.7 } .ask .row { display: flex; gap: 12px } .ask .btn { flex: 1; min-height: 44px } .ask::backdrop { background: rgb(0 0 0 / .4) }
+.sum .write .blockhead { width: calc(100% + 10px); margin-left: -10px }
+.sum h1 .mark { display: inline-block; vertical-align: -3px; margin-left: 8px; color: var(--sub) }
+.second { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); flex: none; padding-right: 4px } .phone .second .tabs { border: 0 } .phone .steps .ic { width: 44px }
+.top h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+.sections .empty { color: var(--faint); min-height: 32px; width: 100%; text-align: left }
+.sum .write { padding-top: 20px } .sum .left .status span.grow { font-size: 1rem; color: var(--fg) }
+body.practice { display: flex; flex-direction: column } body.practice #app { flex: 1; min-height: 0; height: auto; order: 0 }
+.tip { order: 1; flex: none; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--fg); color: var(--bg); line-height: 1.5 } .tip p { margin: 0 } .tip .at { flex: none; font-size: .8125rem; opacity: .75 } .tip .btn { border-color: currentColor; color: inherit; flex: none; background: none } .tip .ic { color: inherit }
+.first { width: min(440px, calc(100vw - 32px)); border: 0; border-radius: 18px; background: var(--bg); color: var(--fg); padding: 28px 24px; margin: auto; box-shadow: 0 8px 40px rgb(0 0 0 / .25) } .first[open] { display: flex; flex-direction: column; gap: 14px } .first h1, .first p { margin: 0 } .first .choice { align-self: start } .first .btn { min-height: 48px } .first::backdrop { background: var(--wall) }
+.phone .second .tabs { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 0 2px } .phone .second .tabs button { font-size: min(1rem, 16px); min-width: 40px; padding: 0 7px } .phone .second .steps .ic { width: 40px }
+.phone .slot { flex: none } .ask .row, .pair .row { max-width: none; width: 100% }

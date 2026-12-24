@@ -5,7 +5,7 @@ import type { App, Place, View } from './app.ts'
 import { bullets, fromBody, toBody, type Bullets } from './bullets.ts'
 import { composer, filesOf } from './composer.ts'
 import { fill, h } from './dom.ts'
-import { iconButton, layers, tools } from './head.ts'
+import { iconButton, layers, second, steps, tools } from './head.ts'
 import { name as shown, short, t, weekday } from './lang.ts'
 import { body } from './render.ts'
 
@@ -19,24 +19,16 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
   const { name } = p, kind = dates.kind(name)!
   app.remember(`last-${kind}`, name)
   await app.store.tidy(name)
-  const all = (await app.store.names()).filter((n) => dates.kind(n) === kind)
-  const prev = all.find((n) => n < name), next = all.filter((n) => n > name).at(-1)
   const nm = shown(name)
   const sum = iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name, child: p.focus }))
   const tabs = layers(app, () => name)
-  const step = (n: string | undefined, label: string, i: 'back' | 'next') => {
-    const b = iconButton(i, label, () => void app.go({ v: 'upper', name: n! }, { replace: true }))
-    b.disabled = !n
-    return b
-  }
-  const LABEL = { week: ['前の週', '次の週'], month: ['前の月', '次の月'], year: ['前の年', '次の年'] } as const
-  const steps = kind === 'index' || kind === 'day' ? undefined : h('div', { class: 'steps' }, h('span', { class: 'grow sub' }, app.phone && nm.sub), step(prev, t(LABEL[kind][0]), 'back'), step(next, t(LABEL[kind][1]), 'next'))
-  const h1 = h('h1', null, nm.main, !app.phone && nm.sub && h('small', null, ` ${nm.sub}`))
+  const side = kind !== 'index' && steps(app, () => name).el
+  const h1 = h('h1', null, nm.main, nm.sub && h('small', null, ` ${nm.sub}`))
   const top = app.phone
-    ? [h('header', { class: 'top' }, h1, h('span', { class: 'grow' }), sum, tools(app)), tabs]
-    : h('header', { class: 'top' }, tabs, h1, h('span', { class: 'grow' }), sum, tools(app))
+    ? [h('header', { class: 'top' }, h1, h('span', { class: 'grow' }), sum, tools(app)), second(tabs, side)]
+    : h('header', { class: 'top' }, tabs, side, h1, h('span', { class: 'grow' }), sum, tools(app))
   const list = h('div', { class: 'sections' })
-  const scroll = h('main', { class: 'scroll' }, h('div', { class: 'col' }, steps, list))
+  const scroll = h('main', { class: 'scroll' }, h('div', { class: 'col' }, list))
   let raw: string | null = null
   let edit: { child: string; b: Bullets; base: string; timer?: ReturnType<typeof setTimeout> } | undefined
 
@@ -79,8 +71,10 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
       const b = doc.sectionBody(lines, x.name)
       const box = h('div', { class: 'in', onclick: (e: MouseEvent) => {
         if ((e.target as HTMLElement).closest('a,img') || edit?.child === x.name || getSelection()?.toString()) return
+        // まだ書いていない所は、もとの文を読みながら書く画面へ
+        if (!b.length) return void app.go({ v: 'sum', name, child: x.name })
         void open(x.name, +((e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i ?? b.length))
-      } }, b.length ? body(b, app.links) : h('p', { class: 'none' }, t('まだ書いていない')))
+      } }, b.length ? body(b, app.links) : h('button', { type: 'button', class: 'empty', 'aria-label': t('まだ書いていない'), title: t('まとめる') }, '•'))
       return h('section', { 'data-name': x.name }, h('h2', { class: x.name === dates.today() ? 'today' : undefined }, h('button', { type: 'button', onclick: () => void app.go(app.place(x.name)) }, sectionHead(x.name))), box)
     }))
     if (!s.length) fill(list, h('p', { class: 'none' }, t('まだ書いていない')))

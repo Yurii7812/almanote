@@ -4,7 +4,8 @@ import { aiView, manualView } from './ai.ts'
 import { App } from './app.ts'
 import { dayView } from './day.ts'
 import { t } from './lang.ts'
-import { pairView } from './pair.ts'
+import { asked, pairView } from './pair.ts'
+import { first } from './practice.ts'
 import { searchView } from './search.ts'
 import { settingsView } from './settings.ts'
 import { sumView } from './sum.ts'
@@ -30,4 +31,5 @@ document.addEventListener('visibilitychange', () => {
     if (app.host.platform === 'android' && app.writing !== dates.today()) void app.today()
   }
 })
-void app.load().then(() => app.today()).then(() => app.sync?.soon(0))
+app.host.onAsked?.(() => void asked(app))
+void app.load().then(() => app.today()).then(() => { app.sync?.soon(0); void asked(app).then(() => first(app)) })

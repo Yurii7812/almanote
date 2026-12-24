@@ -6,7 +6,7 @@ import { toLines } from '../core/text.ts'
 import type { App, Place, View } from './app.ts'
 import { composer, filesOf, grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { choice, iconButton, layers, tools } from './head.ts'
+import { choice, iconButton, layers, second, steps, tools } from './head.ts'
 import { dayName, t } from './lang.ts'
 import { page } from './page.ts'
 import { body, bullet, inline, quoteDate } from './render.ts'
@@ -24,13 +24,14 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
   const slot = h('div', { class: 'slot' })
   const header = () => fill(slot, dateHead(app, current, () => void app.go({ v: 'upper', name: dates.parent(current)!, focus: current })))
   header()
-  const top = h('header', { class: 'top' }, !app.phone && layers(app, () => current), slot,
+  const tabs = layers(app, () => current), step = steps(app, () => current), low = app.phone && second(tabs, step.el)
+  const top = h('header', { class: 'top' }, !app.phone && [tabs, step.el], slot, app.phone && h('span', { class: 'grow' }),
     !app.phone && choice([{ v: 'chat' as const, label: t('チャット'), icon: 'chat' as const }, { v: 'page' as const, label: t('ページ'), icon: 'page' as const }], paged ? 'page' : 'chat',
       async (v) => { await app.set({ write: v }); await app.go({ v: 'day', name: current }, { replace: true }) }, t('書く時')),
     iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name: current })), tools(app))
   if (paged) {
     const v = await page(app, p.name, p)
-    return { ...v, el: h('div', { class: 'screen' }, top, v.el) }
+    return { ...v, el: h('div', { class: 'screen' }, top, low, v.el) }
   }
 
   // ---- チャット ----
@@ -96,7 +97,7 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
       await draw(name, true)
     }
     editing = true
-    fill(el, area, h('div', { class: 'fixbar' }, h('button', { type: 'button', class: 'btn', onclick: () => void done(false) }, t('やめる')), h('button', { type: 'button', class: 'btn dark', onclick: () => void done(true) }, t('直す'))))
+    fill(el, area, h('div', { class: 'fixbar' }, iconButton('close', t('やめる'), () => void done(false)), iconButton('done', t('直す'), () => void done(true))))
     area.addEventListener('input', () => grow(area))
     area.addEventListener('keydown', (e) => {
       if (e.isComposing) return
@@ -164,12 +165,12 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
     if (parts.size && !parts.has(app.writing) && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 200) void more(1)
     const mid = scroll.getBoundingClientRect().top + scroll.clientHeight * 0.4
     const seen = atEnd() ? [...parts.keys()].sort(dates.newer)[0] : [...parts].find(([, x]) => { const r = x.el.getBoundingClientRect(); return r.top <= mid && r.bottom > mid })?.[0]
-    if (seen && seen !== current) { current = seen; view.day = seen; app.here = { v: 'day', name: seen }; header() }
+    if (seen && seen !== current) { current = seen; view.day = seen; app.here = { v: 'day', name: seen }; header(); void step.paint() }
   }
   flow.append(await draw(p.name))
   scroll.addEventListener('scroll', watch, { passive: true })
   scroll.addEventListener('dragover', (e) => e.preventDefault())
-  const el = h('div', { class: 'screen' }, top, scroll, bar.el)
+  const el = h('div', { class: 'screen' }, top, low, scroll, bar.el)
   el.addEventListener('dragover', (e) => e.preventDefault())
   el.addEventListener('drop', async (e) => { e.preventDefault(); if (e.dataTransfer?.files.length) await app.attach(await filesOf(e.dataTransfer.files)) })
   const size = new ResizeObserver(() => { if (stick) bottom() })

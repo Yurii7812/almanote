@@ -1,4 +1,5 @@
 // 合わせる画面。PC は QR を出し、スマホは読む
+import { readPair } from '../core/wire.ts'
 import jsQR from 'jsqr'
 import qrcode from 'qrcode-generator'
 import type { App, View } from './app.ts'
@@ -34,20 +35,53 @@ async function desktop(app: App): Promise<View> {
     seen = JSON.stringify(p)
     fill(list, p.phones.map((x) => h('div', { class: 'setrow' }, h('span', { class: 'grow' }, x.name || t('スマホ')), h('span', { class: 'val' }, `${t('最後に合わせた時刻')} ${when(x.last)}`),
       h('button', { type: 'button', class: 'btn', onclick: async () => { await host.forget!(x.id); await paint() } }, t('このスマホをやめる')))))
-    const note = h('p', { class: 'note' })
-    fill(usb, h('div', { class: 'setrow' }, h('span', { class: 'grow' }, t('USBでも合わせる')), h('button', { type: 'button', class: 'btn', onclick: async () => {
-      const r = await host.usb!(!p.usb)
-      await paint()
-      if (r === 'none') fill(note, t('先に、PC に adb を入れてください（Linux：sudo apt install adb、Mac：brew install android-platform-tools、Windows：winget install Google.PlatformTools）'))
-      else if (r === 'empty') fill(usb.querySelector('.note')!, usbSteps())
-    } }, p.usb ? t('やめる') : t('使う'))), note)
   }
+  // ---- USB ----
+  /** 押した仕事が動いている間は、描き直さない */
+  let doing = false, shown = ''
+  const cable = async () => {
+    if (doing) return
+    const [l, p] = await Promise.all([host.usbPhones!(), host.paired!()])
+    const now = JSON.stringify([l, p])
+    if (closed || doing || now === shown) return
+    shown = now
+    if (l === null) return void fill(usb, h('p', null, t('先に、PC に adb を入れてください（Linux：sudo apt install adb、Mac：brew install android-platform-tools、Windows：winget install Google.PlatformTools）')))
+    if (!l.length) return void fill(usb, usbSteps())
+    fill(usb, l.map((x) => {
+      if (!x.allowed) return h('p', { role: 'status' }, t('スマホの画面に出ている「許可」を押してください。'))
+      const note = h('p', { class: 'note', role: 'status' }), paired = p.phones.some((y) => y.name === x.name)
+      const act = (label: string, busy: string, run: () => Promise<string>, dark = false) => h('button', { type: 'button', class: dark ? 'btn dark' : 'btn', onclick: async (e: Event) => {
+        const all = [...(e.currentTarget as HTMLElement).parentElement!.querySelectorAll('button')]
+        doing = true
+        all.forEach((b) => { b.disabled = true })
+        note.textContent = busy
+        try { note.textContent = await run() } catch (e) { console.warn(e); note.textContent = t('うまくいきませんでした: {0}', String((e as Error).message ?? e)) }
+        all.forEach((b) => { b.disabled = false })
+        // 結果を読めるように、変わった所だけを次に描き直す
+        shown = JSON.stringify([await host.usbPhones!(), await host.paired!()])
+        doing = false
+      } }, label)
+      const sync = async () => { await host.usbSync!(x.serial, !paired); return paired ? t('スマホの almanote を開きました。') : t('スマホの画面で「合わせる」を押してください。') }
+      const put = async () => {
+        const r = await host.usbInstall!(x.serial, x.version)
+        if (r === 'latest') return t('今のが最新です')
+        if (r === 'key') return t('違う作り方の almanote が入っているので、入れられません。スマホのを消してから、もう一度押してください（書いたものは残ります）。')
+        return x.version ? t('新しくしました') : sync()
+      }
+      return h('div', { class: 'usb' }, h('div', { class: 'setrow' }, h('span', { class: 'grow' }, x.name || t('スマホ')), h('span', { class: 'val' }, x.version ?? t('アプリはまだ入っていません'))),
+        h('div', { class: 'row' }, x.version
+          ? [act(paired ? t('今すぐ合わせる') : t('この PC と合わせる'), t('合わせています…'), sync, true), act(t('アプリを新しくする'), t('入れています…'), put)]
+          : act(t('アプリを入れる'), t('入れています…'), put, true)), note)
+    }))
+  }
+  const watch = setInterval(() => void cable(), 2500)
+  void cable()
   const timer = setInterval(() => void paint(), 1500)
   await paint()
   return {
-    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('スマホと合わせる')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
-      h('main', { class: 'scroll' }, h('div', { class: 'pair' }, qr(code), h('p', null, t('スマホの almanote の設定で「PCと合わせる」を押して、これを読んでください。同じ Wi-Fi で使えます。')), list, usb))),
-    close() { closed = true; clearInterval(timer); void host.uninvite!() },
+    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('スマホと合わせる')), iconButton('close', t('閉じる'), leave)),
+      h('main', { class: 'scroll' }, h('div', { class: 'pair' }, list, h('h2', null, 'USB'), usb, h('h2', null, t('同じWi-Fi')), qr(code), h('p', null, t('スマホの almanote の設定で「PCと合わせる」を押して、これを読んでください。同じ Wi-Fi で使えます。'))))),
+    close() { closed = true; clearInterval(timer); clearInterval(watch); void host.uninvite!() },
     key(e) { if (e.key === 'Escape') { leave(); return true } return false },
   }
 }
@@ -106,4 +140,23 @@ async function phone(app: App): Promise<View> {
     shown() { if (s.status) paint(); else void scan() },
     close() { off(); s.onChange = () => {} },
   }
+}
+
+/** USB でつないだ PC から「合わせる」と頼まれた。ほかのアプリも頼めてしまうので、必ず本人に聞く */
+export async function asked(app: App): Promise<void> {
+  const text = await app.host.asked?.(), p = text ? readPair(text) : undefined
+  if (!p || !app.sync) return
+  let done = () => {}
+  const d = h('dialog', { class: 'ask', onclose: () => { d.remove(); done() } }, h('p', null, t('「{0}」と合わせますか？ 書いたものが、この PC と同じになるように、行き来します。', p.name || 'PC')),
+    h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => d.close() }, t('やめる')),
+      h('button', { type: 'button', class: 'btn dark', onclick: async () => {
+        // PC で使っている人なので、最初の案内は出さない
+        app.remember('began', '1')
+        document.querySelector('dialog.first')?.remove()
+        d.close()
+        await app.sync!.join(text!); await app.go({ v: 'pair' }) } }, t('合わせる'))))
+  document.querySelector<HTMLDialogElement>('dialog.ask')?.close()
+  document.body.append(d)
+  d.showModal()
+  await new Promise<void>((f) => { done = f })
 }

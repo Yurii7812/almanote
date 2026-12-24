@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (b == null) asked(intent)
         val before = place(this).isDirectory
         open(place(this))
         // 入れ直した時：前に書いたものがあるのに、この許しが無いと見えない
@@ -98,6 +99,16 @@ class MainActivity : Activity() {
         setContentView(web)
         web.loadUrl("https://$HOST/index.html")
     }
+
+    /** USB でつないだ PC からの「合わせる」。本人に聞くのは画面のほう（ui/pair.ts の asked） */
+    @Volatile private var pair: String? = null
+    private fun asked(i: Intent): Boolean {
+        if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        pair = i.getStringExtra("pair") ?: return false
+        i.removeExtra("pair")
+        return true
+    }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (asked(i)) js("window.host?.fire('asked')") }
 
     private fun open(dir: File) {
         vault = Vault(dir)
@@ -194,6 +205,7 @@ class MainActivity : Activity() {
         "keepRead" -> readText(keep(a.getString(0)))
         "keepWrite" -> { val t = str(a, 1); if (t == null) keep(a.getString(0)).delete() else writeText(keep(a.getString(0)), t); Unit }
         "phone" -> Build.MODEL
+        "asked" -> pair.also { pair = null }
         "post" -> post(a.getString(0), Base64.decode(a.getString(1), Base64.DEFAULT))
         "find" -> find(a.getInt(0), Base64.decode(a.getString(1), Base64.DEFAULT))
         // ---- 新しい版 ----

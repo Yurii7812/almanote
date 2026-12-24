@@ -14,9 +14,9 @@ for (const size of [[1280, 800], [390, 844]] as [number, number][]) test(`1画�
   const r = await start({ size, seed: (v) => raw(v) })
   const { page } = r, before = read(r, today), left = page.locator('.read')
   const sum = () => page.getByRole('button', { name: 'まとめる', exact: true }).click()
-  const label = page.locator('.status span').first()
+  const label = page.locator('.status .at')
   await sum()
-  await expect(label).toHaveText(/ブロック\d+ \/ \d+/)
+  await expect(label).toHaveText(/\d+ \/ \d+/)
   const n = +(await label.textContent())!.split('/ ')[1]
   expect(n).toBeGreaterThan(3)
   // どのブロックも、1画面に収まっている
@@ -25,20 +25,20 @@ for (const size of [[1280, 800], [390, 844]] as [number, number][]) test(`1画�
     await expect(page.locator('.more')).toHaveText('')
     if (i < n - 1) await page.getByRole('button', { name: '前へ' }).click()
   }
-  await expect(label).toHaveText(`ブロック1 / ${n}`)
+  await expect(label).toHaveText(`1 / ${n}`)
   await page.getByRole('button', { name: '終わる' }).click()
   await page.waitForTimeout(700)
   expect(read(r, today)).toBe(before) // 見ただけでは、何も付かない
   // 2つ目に書く
   await sum()
   for (let i = 0; i < n - 2; i++) await page.getByRole('button', { name: '前へ' }).click()
-  await expect(label).toHaveText(`ブロック2 / ${n}`)
+  await expect(label).toHaveText(`2 / ${n}`)
   const seen = await left.locator('.ln').allTextContents()
   if (size[0] > 700) await page.keyboard.type('二つ目の話')
   else { await page.getByRole('textbox', { name: '目次に書く' }).fill('二つ目の話'); await page.getByRole('button', { name: '足す' }).click() }
   await expect.poll(() => read(r, today)).toContain('- [2](#2) 二つ目の話\n')
   expect(marks(read(r, today))).toEqual([['1', '文1。'], ['2', seen[0]]]) // 書いた所より後ろには付かない
-  await expect(label).toHaveText(`ブロック2 / ${n}`)
+  await expect(label).toHaveText(`2 / ${n}`)
   expect(await left.locator('.ln').allTextContents()).toEqual(seen)
   await page.getByRole('button', { name: '終わる' }).click()
   await page.evaluate(() => { document.querySelector('.scroll')!.scrollTop = 0 })
@@ -49,7 +49,7 @@ for (const size of [[1280, 800], [390, 844]] as [number, number][]) test(`1画�
   }, seen[0])).toBeLessThan(30)
   // 開き直しても、分け方は同じ
   await sum()
-  await expect(label).toHaveText(`ブロック${n} / ${n}`)
+  await expect(label).toHaveText(`${n} / ${n}`)
   expect(r.errors).toEqual([])
   await r.app.close()
 })
@@ -101,10 +101,10 @@ test('Ctrl＋矢印：階層と日付を動く。まとめる画面は開いた�
   await go('Down', `sum ${today}`)
   await go('Left', `sum ${ago(1)}`)
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: '前へ' }).click()
-  const at = await page.locator('.status span').first().textContent()
+  const at = await page.locator('.status .at').textContent()
   await go('Up', `sum ${dates.parent(ago(1))}`)
   await go('Down', `sum ${ago(1)}`)
-  await expect(page.locator('.status span').first()).toHaveText(at!)
+  await expect(page.locator('.status .at')).toHaveText(at!)
   // 上の「日・週・月・年」でも、まとめる画面のまま
   await page.locator('.tabs').getByRole('button', { name: '月', exact: true }).click()
   await expect.poll(here).toBe(`sum ${dates.parent(dates.parent(ago(1))!)}`)

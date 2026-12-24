@@ -4,11 +4,10 @@ import * as doc from '../core/doc.ts'
 import * as stamp from '../core/stamp.ts'
 import { filled, toLines, toText } from '../core/text.ts'
 import type { App, Place, View } from './app.ts'
-import { bullets, fromBody, toBody, type Bullets, type Line, type Heads } from './bullets.ts'
+import { bullets, fromBody, head, toBody, type Bullets, type Line, type Heads } from './bullets.ts'
 import { grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { choice, iconButton, LAYERS, layers, near } from './head.ts'
-import { popup } from './day.ts'
+import { choice, iconButton, LAYERS, layers, near, second } from './head.ts'
 import { name as shown, t } from './lang.ts'
 import { body, bullet, inline } from './render.ts'
 
@@ -19,7 +18,7 @@ seeTall()
 addEventListener('resize', seeTall)
 
 /** 読むもの1つ。日ならブロック、上の層なら下のファイル */
-interface Part { key: string; label: string; make(): Promise<HTMLElement[]> }
+interface Part { key: string; label: string; head: { time?: string; text: string }; make(): Promise<HTMLElement[]> }
 
 export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promise<View> {
   const { name } = p, day = dates.kind(name) === 'day'
@@ -30,10 +29,24 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   /** これから付ける目印の所（doc.journalRows の何番目か） */
   let tiles: number[] = []
   let lines = file
+  /** ファイルの行ごとの、書いた時刻 */
+  let times = ((await app.store.entries(name)) ?? []).map((e) => e.c)
+  /** ブロックの見出し：書いた時刻と、書き出しの言葉。番号だけでは、どの話か分からないので */
+  const heading = (b: { id: number; from: number; to: number }): { time?: string; text: string } => {
+    let k = 0, time: string | undefined, text = ''
+    for (let i = 0; i < b.to; i++) {
+      const own = lines[i] === file[k] ? k++ : -1
+      if (i < b.from) continue
+      if (own >= 0) time ??= times[own]
+      if (!text && !/^\s*([-=]+\s*$|<a id=|!\[)/.test(lines[i])) text = h('div', null, inline(lines[i].replace(/^\s*(#+|[-*>])\s+/, ''), app.links)).textContent!.trim()
+      if (text && time) break
+    }
+    return { time: time && app.settings.time ? `${+time.slice(11, 13)}:${time.slice(14, 16)}` : undefined, text: text || t('ブロック{0}', b.id) }
+  }
 
   const parts = (): Part[] => day
-    ? doc.blocks(lines).map((b) => ({ key: String(b.id), label: t('ブロック{0}', b.id), make: async () => body(lines.slice(b.from, b.to), app.links, b.from) }))
-    : doc.sections(lines).map((s) => ({ key: s.name, label: shown(s.name).main, make: () => source(s.name) }))
+    ? doc.blocks(lines).map((b) => ({ key: String(b.id), label: '', head: heading(b), make: async () => body(lines.slice(b.from, b.to), app.links, b.from) }))
+    : doc.sections(lines).map((s) => ({ key: s.name, label: shown(s.name).main, head: { text: shown(s.name).main }, make: () => source(s.name) }))
   const source = async (n: string): Promise<HTMLElement[]> => {
     const l = (await app.store.lines(n)) ?? []
     if (dates.kind(n) === 'day') {
@@ -66,9 +79,9 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
 
   // ---- 読むほう ----
   const read = h('div', { class: 'read', tabindex: -1 })
-  const label = h('span'), count = h('span'), more = h('div', { class: 'more' })
-  const back = h('button', { type: 'button', class: 'ic', 'aria-label': t('前へ'), title: t('前へ'), onclick: () => void step(-1) }, icon('back'))
-  const next = h('button', { type: 'button', class: 'ic', 'aria-label': t('次へ'), title: t('次へ'), onclick: () => void step(1) }, icon('next'))
+  const label = h('span', { class: 'grow' }), count = h('span', { class: 'at' }), more = h('div', { class: 'more' })
+  const back = h('button', { type: 'button', class: 'ic', 'aria-label': t('前へ'), title: side ? `${t('前へ')}（Shift+Tab）` : t('前へ'), onclick: () => void step(-1) }, icon('back'))
+  const next = h('button', { type: 'button', class: 'ic', 'aria-label': t('次へ'), title: side ? `${t('次へ')}（Tab）` : t('次へ'), onclick: () => void step(1) }, icon('next'))
   /** 1画面ずつに分けた時の、それぞれの始まり */
   const pages = (): number[] => {
     const H = read.clientHeight, top = read.getBoundingClientRect().top - read.scrollTop, out = [0]
@@ -84,11 +97,11 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   const pageNow = (ps: number[]) => (read.scrollTop >= max() - 2 ? ps.length - 1 : Math.max(0, ps.filter((x) => x <= read.scrollTop + 4).length - 1))
   const status = () => {
     const ps = pages(), n = pageNow(ps)
-    label.textContent = (list[at]?.label ?? '') + (day && list.length > 1 ? ` / ${list.length}` : '')
-    count.textContent = day ? `${n + 1} / ${ps.length}` : `${at + 1} / ${list.length}`
+    label.textContent = list[at]?.label ?? ''
+    count.textContent = `${at + 1} / ${Math.max(1, list.length)}`
     const end = read.getBoundingClientRect().bottom
     const left = [...read.children].filter((k) => !k.matches('.gap,hr') && k.getBoundingClientRect().bottom > end + 4).length
-    more.textContent = left ? t('↓ あと{0}行', left) : ''
+    more.textContent = left ? `↓ ${left}` : ''
     back.disabled = at === 0 && read.scrollTop < 2
     next.disabled = at >= list.length - 1 && (n >= ps.length - 1)
   }
@@ -114,10 +127,13 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   /** 1画面の高さ。スマホでは、キーボードが出ていない時の高さで数える（出るたびに細切れにならないように） */
   const height = () => {
     if (side) return read.clientHeight
-    const card = read.parentElement!, mine = write2.querySelector<HTMLElement>('.mine')
-    const hidden = app.host.platform === 'android' ? (tall.get(innerWidth) ?? innerHeight) - innerHeight : 0
-    return Math.max(120, card.clientHeight + (mine && !mine.hidden ? mine.offsetHeight + 12 : 0) + hidden - 16 - more.offsetHeight - 22)
+    const card = read.parentElement!, mine = write2.querySelector<HTMLElement>('.mine')!, s = getComputedStyle(card)
+    return Math.max(120, card.clientHeight + mine.offsetHeight + under() - shelf() - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom) - more.offsetHeight - 22)
   }
+  /** キーボードが隠している高さ */
+  const under = () => (app.host.platform === 'android' ? (tall.get(innerWidth) ?? innerHeight) - innerHeight : 0)
+  /** スマホ・チャットの形で、自分の目次に使う高さ。書いた数では変えない（押す所が動かないように） */
+  const shelf = () => Math.round((innerHeight + under()) * 0.27)
   const ghost = h('div', { class: 'read ghost', 'aria-hidden': true })
   /** もう付いている目印は動かさず、最後の目印より後ろを、1画面ずつに分ける */
   const tile = async (): Promise<void> => {
@@ -134,11 +150,15 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       for (const i of wait) i.loading = 'eager'
       if (wait.length) await Promise.race([Promise.all(wait.map((i) => new Promise((f) => { i.addEventListener('load', f); i.addEventListener('error', f) }))), new Promise((f) => setTimeout(f, 800))])
       const H = height(), kids = [...ghost.querySelectorAll<HTMLElement>(':scope > [data-i]')], y = (e: HTMLElement) => e.getBoundingClientRect()
-      let top = kids[0] ? y(kids[0]).top : 0, now = from
+      let top = kids[0] ? y(kids[0]).top : 0, now = from, para: HTMLElement | undefined
       for (const k of kids) {
         const i = +k.dataset.i!
-        if (i <= now || k.matches('.gap') || y(k).bottom - top <= H) continue
-        const at = doc.place(file, i, now)
+        if (i <= now || k.matches('.gap')) continue
+        // 話の途中で切れないように、画面の下のほうに空行か区切りがあれば、そこで分ける
+        if (y(k).top - top > H * 0.6 && (!filled(file[i - 1] ?? '') || /^\s*-{3,}\s*$/.test(file[i - 1]))) para = k
+        if (y(k).bottom - top <= H) continue
+        const at = doc.place(file, para ? +para.dataset.i! : i, now)
+        para = undefined
         if (at <= now) continue
         tiles.push(rows.indexOf(at))
         now = at
@@ -152,7 +172,9 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   /** ファイルが変わった後。文が同じなら分け方は変えない。変わっていれば分け直す */
   const took = (raw: string) => {
     const words = () => doc.journalRows(file).map((i) => file[i]).join('\n'), was = words()
-    file = stamp.texts(stamp.parse(toLines(raw)))
+    const e = stamp.parse(toLines(raw))
+    file = stamp.texts(e)
+    times = e.map((x) => x.c)
     if (day) {
       const rows = doc.journalRows(file), last = doc.parse(file).marks.at(-1)
       if (last) tiles = tiles.filter((k) => rows[k] > last.at && k !== rows.findIndex((i) => i > last.at))
@@ -198,6 +220,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   let timer: ReturnType<typeof setTimeout> | undefined
   let commit: () => Promise<void>, turn: () => void
   let write2: HTMLElement
+  let unfit = () => {}
   const none = () => {}
   let focus: () => void = none, repaint: () => void = none, begin: () => void = none
   const finish = async () => {
@@ -206,7 +229,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     else if (day) { if (!await app.back()) await app.today() } else await app.go({ v: 'upper', name, focus: key() }, { replace: true }).then(() => app.drop('upper', name))
   }
   const title = shown(name)
-  const h1 = h('h1', null, side && title.sub ? `${title.main}（${title.sub}）` : title.main, h('small', null, ` ${t('をまとめる')}`))
+  const h1 = h('h1', null, side && title.sub ? `${title.main}（${title.sub}）` : title.main, h('span', { class: 'mark', title: t('をまとめる') }, icon('sum', 18)))
   // 日・週・月・年・index：まとめる画面のまま、階層を移る
   const level = async (k: dates.Kind) => {
     let to: string = name, child: string | undefined
@@ -215,7 +238,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     else to = await near(app, key(), k)
     await app.jump(to, child, !child)
   }
-  const ai = day && h('button', { type: 'button', class: 'btn', onclick: () => void app.go({ v: 'ai', name }) }, t('AIで作る'))
+  const ai = day && iconButton('ai', t('AIで作る'), () => void app.go({ v: 'ai', name }))
   const form = !app.phone && choice([{ v: 'side' as const, label: t('左右'), icon: 'side' as const }, { v: 'chat' as const, label: t('チャット'), icon: 'chat' as const }], app.settings.sum,
     async (v) => { await app.set({ sum: v }); await app.go({ v: 'sum', name, child: day ? undefined : key() }, { replace: true }) }, t('まとめる時'))
 
@@ -230,7 +253,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     ]
     // 見出しを押したら、そのブロックへ。箇条書きの上で動いただけ（負の番号）なら、カーソルはそのまま
     const heads: Heads = {
-      all: () => list.map((x) => +x.key), label: (id) => t('ブロック{0}', id),
+      all: () => list.map((x) => +x.key), label: (id) => list.find((x) => +x.key === id)?.head ?? { text: t('ブロック{0}', id) },
       pick: (n) => void (async () => {
         const i = list.findIndex((x) => +x.key === Math.abs(n))
         if (i < 0 || i === at) return ed?.focus()
@@ -244,9 +267,9 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     }
     const build = () => {
       ed?.destroy()
-      ed = bullets({ lines: items(), id: day ? block : undefined, heads: day ? heads : undefined, label: day ? t('目次') : t('{0}の結論', list[at]?.label ?? ''), change, keys })
-      if (day) fill(right, h('h2', null, t('目次')), ed.el)
-      else fill(right, h('h2', null, t('{0}の結論', title.main)), list.map((x, i) => {
+      ed = bullets({ lines: items(), id: day ? block : undefined, heads: day ? heads : undefined, label: day ? t('目次') : t('{0}の結論', list[at]?.label ?? ''), hint: day ? t('目次に書く') : t('{0}の結論を書く', list[at]?.label ?? ''), change, keys })
+      if (day) fill(right, ed.el)
+      else fill(right, list.map((x, i) => {
         const b = doc.sectionBody(lines, x.key)
         if (i === at) return h('div', { class: 'part now' }, h('h3', { class: x.key === dates.today() ? 'today' : undefined }, dates.label(x.key)), ed!.el)
         if (!b.length) return null
@@ -298,15 +321,35 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       area.style.paddingLeft = `${1.75 + depth * 1}rem`
       dot.style.left = `${0.75 + depth * 1}rem`
       dot.hidden = depth === 0 && !area.value
-      mine.hidden = !l.length
-      fill(mine, l.map((x, i) => {
+      // 目次の全体。今の所だけでなく、ほかに書いたものも見える
+      const row = (x: Line, i: number, k: number) => {
         const el = x.raw ? h('div', { class: 'ln' }, x.text) : bullet(x.depth, ...inline(x.text, app.links))
-        if (i === fix) el.classList.add('fixing')
-        if (!x.raw) el.addEventListener('click', () => { fix = i; depth = x.depth; area.value = x.text; paint(); grow(area); area.focus() })
+        if (k === at && i === fix) el.classList.add('fixing')
+        if (!x.raw) el.addEventListener('click', () => void (async () => {
+          if (k !== at) { await commit(); at = k; await show() }
+          fix = i; depth = x.depth; area.value = x.text; paint(); grow(area); area.focus()
+        })())
         return el
+      }
+      const all = day ? items() : []
+      fill(mine, list.map((x, k) => {
+        const its = k === at ? l : day ? all.filter((y) => y.id === +x.key) : fromBody(doc.sectionBody(lines, x.key))
+        if (!day && k !== at && !its.length) return null
+        return h('div', { class: k === at ? 'group now' : 'group' }, head(x.key, x.head, k === at, () => void (async () => { if (k === at) return; await commit(); at = k; await show(); turn() })()), its.map((y, i) => row(y, i, k)))
       }))
-      mine.scrollTop = mine.scrollHeight
+      fit()
     }
+    /** キーボードが出ている間は、今の所だけが見える高さに */
+    const fit = () => {
+      mine.style.height = `${under() > 120 ? Math.min(shelf(), 104) : shelf()}px`
+      const g = mine.querySelector<HTMLElement>('.now')
+      if (!g) return
+      const a = g.offsetTop, b = a + g.offsetHeight
+      if (b - mine.scrollTop > mine.clientHeight) mine.scrollTop = b - mine.clientHeight
+      if (a < mine.scrollTop && g.offsetHeight <= mine.clientHeight) mine.scrollTop = a
+    }
+    addEventListener('resize', fit)
+    unfit = () => removeEventListener('resize', fit)
     const add = async () => {
       const text = area.value.trim().replace(/\s*\n\s*/g, ' '), id = block(), d = depth
       const old = fix >= 0 ? here()[fix] : undefined
@@ -346,8 +389,8 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     if (kept?.startsWith(`${name} `)) { const [, k, ...x] = kept.split(' '); const i = list.findIndex((y) => y.key === k); if (i >= 0) { at = i; area.value = x.join(' ') } }
     depth = here().at(-1)?.depth ?? 0
     }
-    write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, label, count), mine,
-      h('div', { class: 'bar' }, back, next, h('div', { class: 'field' }, dot, area), h('button', { type: 'button', class: 'send', 'aria-label': t('足す'), onclick: () => void add() }, icon('up'))))
+    write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, label, back, count, next), mine,
+      h('div', { class: 'bar' }, h('div', { class: 'field' }, dot, area), h('button', { type: 'button', class: 'send', 'aria-label': t('足す'), onclick: () => void add() }, icon('up'))))
     paint()
     repaint = paint
     focus = () => { paint(); grow(area); if (!app.phone) area.focus() }
@@ -358,15 +401,12 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
 
   const el = side
     ? h('div', { class: 'screen sum' },
-      h('header', { class: 'top' }, layers(app, () => name, level), h1, h('span', { class: 'grow' }), form, iconButton('done', t('終わる'), () => void finish())),
+      h('header', { class: 'top' }, layers(app, () => name, level), h1, h('span', { class: 'grow' }), form, ai, iconButton('done', `${t('終わる')}（Ctrl+Q）`, () => void finish())),
       h('main', { class: 'two', style: { gridTemplateColumns: `${app.settings.left}fr 1px ${1 - app.settings.left}fr` } },
-        h('section', { class: 'left', 'aria-label': t('もとの文') }, h('div', { class: 'status' }, label, count), read, more), split(app), write2),
-      h('footer', { class: 'foot' }, h('div', { class: 'keys grow' }, [['Space', t('行の頭で一段下げる')], ['Backspace', t('一段戻す')], ['Tab', t('次へ')], ['Ctrl+Q', t('終わる')]].map(([k, l]) => h('span', null, h('kbd', null, k), ` ${l}`))), ai, back, next))
+        h('section', { class: 'left', 'aria-label': t('もとの文') }, h('div', { class: 'status' }, label, back, count, next), read, more), split(app), write2))
     : h('div', { class: 'screen sum chat' },
-      h('header', { class: 'top' }, iconButton('back', t('終わる'), () => void finish()), app.phone
-        ? h('button', { type: 'button', class: 'datebtn', title: t('ほかの階層へ'), onclick: (e: MouseEvent) => popup(e.clientX, e.clientY, LAYERS.filter(([k]) => k !== dates.kind(name)).map(([k, l]) => [k === 'index' ? l : t(l), () => void level(k)])) }, h1, icon('down', 14))
-        : [layers(app, () => name, level), h1], h('span', { class: 'grow' }), form, ai),
-      h('main', { class: 'card' }, read, more), write2)
+      h('header', { class: 'top' }, iconButton('back', t('終わる'), () => void finish()), !app.phone && layers(app, () => name, level), h1, h('span', { class: 'grow' }), form, ai),
+      app.phone && second(layers(app, () => name, level)), h('main', { class: 'card' }, read, more), write2)
   // 窓の大きさが変わったら、まだ使っていない分だけ分け直す（スマホはキーボードで高さが変わるので、幅が変わった時だけ）
   let wide = 0, high = 0, again: ReturnType<typeof setTimeout> | undefined
   const size = new ResizeObserver(() => {
@@ -395,7 +435,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     flush: () => commit(),
     spot: () => ({ key: key(), top: read.scrollTop }),
     child: () => (day ? undefined : list[at]?.key),
-    close: () => { size.disconnect(); clearTimeout(again); clearTimeout(timer); ed?.destroy() },
+    close: () => { unfit(); size.disconnect(); clearTimeout(again); clearTimeout(timer); ed?.destroy() },
     shown() {
       void (async () => {
         await tile()

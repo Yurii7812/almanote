@@ -7,6 +7,7 @@ import type { Manual, Settings } from '../core/host.ts'
 import { Config } from './config.ts'
 import { Vault } from './files.ts'
 import { SyncServer } from './sync.ts'
+import * as phone from './phone.ts'
 import * as update from './update.ts'
 
 app.setName('almanote-app')
@@ -63,7 +64,13 @@ const host = {
   uninvite: () => sync.uninvite(),
   paired: () => sync.paired(),
   forget: (id: string) => sync.forget(id),
-  usb: (on: boolean) => sync.usb(on),
+  usbPhones: () => phone.phones(),
+  usbInstall: async (serial: string, now?: string) => {
+    const apk = await update.apk(now)
+    if (!apk) return 'latest'
+    try { return await phone.install(serial, apk.file) } finally { await fs.rm(apk.dir, { recursive: true, force: true }) }
+  },
+  usbSync: (serial: string, pair: boolean) => sync.usb(serial, pair),
   version: () => app.getVersion(),
   newVersion: () => update.check(app.getVersion()),
   update: async () => { await update.install(); setTimeout(() => win?.close(), 50) },

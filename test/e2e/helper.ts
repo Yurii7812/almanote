@@ -8,13 +8,14 @@ import { toText } from '../../core/text.ts'
 
 export interface Run { app: ElectronApplication; page: Page; home: string; vault: string; errors: string[] }
 /** 仮の HOME・仮の置き場所で起動する。本物のノートと設定、日本語入力には触らない */
-export async function start(o: { home?: string; seed?: (vault: string) => void; settings?: object; size?: [number, number]; env?: Record<string, string> } = {}): Promise<Run> {
+export async function start(o: { home?: string; seed?: (vault: string) => void; settings?: object; size?: [number, number]; env?: Record<string, string>; first?: boolean } = {}): Promise<Run> {
   if (process.env.ALMANOTE_HEADLESS !== '1') throw new Error('npm run test:e2e で動かしてください')
   const home = o.home ?? mkdtempSync(join(tmpdir(), 'alma-e2e-'))
   const vault = join(home, 'vault'), conf = join(home, 'app')
   mkdirSync(vault, { recursive: true }); mkdirSync(conf, { recursive: true })
   o.seed?.(vault)
   if (!existsSync(join(conf, 'settings.json'))) writeFileSync(join(conf, 'settings.json'), JSON.stringify({ dir: vault, lang: 'ja', theme: 'light', ...o.settings }))
+  if (!o.first && !existsSync(join(conf, 'state.json'))) writeFileSync(join(conf, 'state.json'), '{"began":"1"}')
   const env: Record<string, string> = {}
   for (const k of ['PATH', 'DISPLAY', 'XAUTHORITY', 'LANG', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k]!
   const app = await _electron.launch({

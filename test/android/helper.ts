@@ -15,7 +15,7 @@ export const body = () => plain(file()).split('# ジャーナル\n\n')[1] ?? ''
 export const front = () => sh('dumpsys activity activities | grep -E "topResumedActivity"')
 let b: Browser | undefined
 // アプリを途中で落とすので、Playwright の Android 接続（固まる）ではなく、毎回つなぎ直す
-export const open = async (): Promise<Page> => {
+export const open = async (skip = true): Promise<Page> => {
   sh(`am start -W -n ${PKG}/.MainActivity`)
   await b?.close().catch(() => {})
   const url = `http://127.0.0.1:${PORT}`
@@ -26,6 +26,7 @@ export const open = async (): Promise<Page> => {
   const p = b.contexts()[0].pages()[0]
   p.setDefaultTimeout(20000)
   await p.waitForSelector('.screen')
+  if (skip) { const b = p.locator('.first .btn').last(); await p.waitForTimeout(700); if (await b.count()) await b.click(); await p.evaluate(() => window.app.set({ lang: 'ja' })); await p.evaluate(() => window.app.today()) }
   return p
 }
 export const kill = () => { sh(`am force-stop ${PKG}`) }
