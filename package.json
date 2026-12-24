@@ -1,0 +1,25 @@
+{
+  "name": "almanote-app",
+  "productName": "almanote",
+  "version": "0.1.0",
+  "description": "日 → 週 → 月 → 年と縮めていくジャーナル",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "author": "Yurii7812",
+  "homepage": "https://github.com/Yurii7812/almanote",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "budoux": "^0.11.0"
+  }
+}

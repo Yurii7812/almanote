@@ -1,0 +1,3 @@
+fixtures/vault/** -text
+fixtures/weeks.txt text eol=lf
+*.png binary
