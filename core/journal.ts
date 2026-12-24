@@ -1,7 +1,8 @@
 // 日のジャーナルに書く・直す・返事をする。どれも「今の中身 → 新しい中身」で、ファイルには触らない
+import * as dates from './dates.ts'
 import * as doc from './doc.ts'
 import type { Entry } from './stamp.ts'
-import { texts } from './stamp.ts'
+import { texts, update } from './stamp.ts'
 import { filled } from './text.ts'
 
 const plainEntries = (l: string[]): Entry[] => l.map((t) => ({ t }))
@@ -35,12 +36,13 @@ export function rule(e: Entry[]): Entry[] {
 
 export interface Bubble { kind: 'bubble'; from: number; to: number; lines: string[]; at: number[]; time?: string; quote?: Quote }
 export interface Rule { kind: 'rule'; from: number; to: number }
-export interface Quote { text: string; day: string; id: string }
+/** 相手。id は目印（'3' や 'r1'）で、ファイルごと指す時は無い */
+export interface Quote { text: string; name: string; id?: string }
 
-const QUOTE = /^\[((?:[^\]\\]|\\.)*)\]\((\d{4}-\d\d-\d\d)\.md#(r?\d+)\)$/
+const QUOTE = /^\[([^\]]*)\]\(([0-9a-z-]+)\.md(?:#(r?\d+))?\)$/
 export function quoteOf(l: string | undefined): Quote | undefined {
   const m = QUOTE.exec(l ?? '')
-  if (m) return { text: m[1], day: m[2], id: m[3] }
+  if (m && dates.kind(m[2])) return { text: m[1], name: m[2], id: m[3] }
 }
 
 /** ジャーナルを吹き出しに分ける。空行で区切られたひとかたまりが1つ */
@@ -99,10 +101,16 @@ export function quoteText(l: string): string {
   const t = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:[-*+#>]+|\d+[.)]) +/, '').replace(/[[\]\\]/g, '').trim()
   return [...t].slice(0, 40).join('') || '…'
 }
-export const replyLine = (text: string, day: string, id: string) => `[${quoteText(text)}](${day}.md#${id})`
+export const replyLine = (text: string, name: string, id?: string) => `[${quoteText(text)}](${name}.md${id ? `#${id}` : ''})`
 
 /** 相手の行の上に、飛び先の目印を付ける */
 export function anchor(e: Entry[], at: number): { entries: Entry[]; id: string } {
   const r = doc.anchor(texts(e), at)
   return { entries: r.lines.length === e.length ? e : e.toSpliced(at, 0, { t: r.lines[at] }), id: r.id }
+}
+
+/** 文字の並びとして書き換える（変わらない行の時刻はそのまま。目次など、時刻の付かない所に使う） */
+export function withLines(e: Entry[], f: (lines: string[]) => string[]): Entry[] {
+  const a = texts(e), b = f(a)
+  return b === a ? e : update(e, b, dates.stampNow())
 }

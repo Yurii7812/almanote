@@ -1,0 +1,282 @@
+// まとめる。下を読みながら、上を書く
+import * as dates from '../core/dates.ts'
+import * as doc from '../core/doc.ts'
+import * as J from '../core/journal.ts'
+import * as stamp from '../core/stamp.ts'
+import { filled, toLines, toText } from '../core/text.ts'
+import type { App, Place, View } from './app.ts'
+import { bullets, fromBody, toBody, type Bullets, type Line } from './bullets.ts'
+import { grow } from './composer.ts'
+import { fill, h, icon } from './dom.ts'
+import { choice, iconButton } from './head.ts'
+import { name as shown, t } from './lang.ts'
+import { body, bullet, inline } from './render.ts'
+
+/** 読むもの1つ。日ならブロック、上の層なら下のファイル */
+interface Part { key: string; label: string; make(): Promise<HTMLElement[]> }
+
+export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promise<View> {
+  const { name } = p, day = dates.kind(name) === 'day'
+  const side = !app.phone && app.settings.sum === 'side'
+  if (day && await app.store.read(name) !== null) await app.store.editDay(name, (e) => J.marked(e, app.settings.lines))
+  if (!day) await app.store.tidy(name)
+  const load = async () => (await app.store.lines(name)) ?? []
+  let lines = await load()
+
+  const parts = (): Part[] => day
+    ? doc.blocks(lines).map((b) => ({ key: String(b.id), label: t('ブロック{0}', b.id), make: async () => body(lines.slice(b.from, b.to), app.links, b.from) }))
+    : doc.sections(lines).map((s) => ({ key: s.name, label: shown(s.name).main, make: () => source(s.name) }))
+  const source = async (n: string): Promise<HTMLElement[]> => {
+    const l = (await app.store.lines(n)) ?? []
+    if (dates.kind(n) === 'day') {
+      const d = doc.parse(l)
+      const toc = d.items.map((x) => bullet(x.ind.length / 2, ...inline(x.text, app.links)))
+      const text = d.journal === undefined ? [] : body(l.slice(d.journal + 1), app.links)
+      return [...toc, ...(toc.length && text.length ? [h('hr')] : []), ...text]
+    }
+    return doc.sections(l).flatMap((s) => [h('h3', null, shown(s.name).main), ...body(doc.sectionBody(l, s.name), app.links)])
+  }
+  let list = parts()
+  let at = 0
+  if (day) at = 0
+  else {
+    // 今来た所から。無ければ、まだ書いていない最初の所から
+    at = list.findIndex((x) => x.key === p.child)
+    if (at < 0) at = list.findIndex((x) => !doc.sectionBody(lines, x.key).length)
+    if (at < 0) at = 0
+  }
+  const key = () => list[at]?.key ?? '1'
+  const block = () => +key()
+
+  // ---- 読むほう ----
+  const read = h('div', { class: 'read', tabindex: -1 })
+  const label = h('span'), count = h('span'), more = h('div', { class: 'more' })
+  const back = h('button', { type: 'button', class: side ? 'btn' : 'ic', 'aria-label': t('前へ'), onclick: () => void step(-1) }, side ? t('前へ') : icon('back'))
+  const next = h('button', { type: 'button', class: side ? 'btn dark wide' : 'ic', 'aria-label': t('次へ'), onclick: () => void step(1) }, side ? t('次へ') : icon('next'))
+  /** 1画面ずつに分けた時の、それぞれの始まり */
+  const pages = (): number[] => {
+    const H = read.clientHeight, top = read.getBoundingClientRect().top - read.scrollTop, out = [0]
+    if (read.scrollHeight <= H + 2) return out
+    for (const k of read.children) {
+      const r = k.getBoundingClientRect(), a = r.top - top, b = r.bottom - top
+      if (b > out[out.length - 1] + H && a > out[out.length - 1] + 1) out.push(a - 4)
+      while (b > out[out.length - 1] + H) out.push(out[out.length - 1] + H - 28) // 1画面より長い1行
+    }
+    return out
+  }
+  const max = () => read.scrollHeight - read.clientHeight
+  const pageNow = (ps: number[]) => (read.scrollTop >= max() - 2 ? ps.length - 1 : Math.max(0, ps.filter((x) => x <= read.scrollTop + 4).length - 1))
+  const status = () => {
+    const ps = pages(), n = pageNow(ps)
+    label.textContent = list[at]?.label ?? ''
+    count.textContent = day ? `${n + 1} / ${ps.length}` : `${at + 1} / ${list.length}`
+    const end = read.getBoundingClientRect().bottom
+    const left = [...read.children].filter((k) => !k.matches('.gap,hr') && k.getBoundingClientRect().bottom > end + 4).length
+    more.textContent = left ? t('↓ あと{0}行', left) : ''
+    back.disabled = at === 0 && read.scrollTop < 2
+    next.disabled = at >= list.length - 1 && (n >= ps.length - 1)
+  }
+  read.addEventListener('scroll', status, { passive: true })
+  const show = async (end = false) => {
+    fill(read, list[at] ? await list[at].make() : h('p', { class: 'none' }, t('まだ書いていない')))
+    read.scrollTop = 0
+    if (end) read.scrollTop = pages().at(-1)!
+    status()
+  }
+  const step = async (d: 1 | -1) => {
+    const ps = pages(), n = pageNow(ps)
+    if (d > 0 && n < ps.length - 1) { read.scrollTop = ps[n + 1]; status(); return }
+    if (d < 0 && n > 0) { read.scrollTop = ps[n - 1]; status(); return }
+    if (!list[at + d]) return
+    await commit()
+    at += d
+    await show(d < 0)
+    turn()
+  }
+
+  // ---- 書くほう ----
+  let raw = await app.store.read(name)
+  const items = (): Line[] => {
+    if (!day) return fromBody(doc.sectionBody(lines, key()))
+    return doc.parse(lines).items.map((x) => ({ depth: x.ind.length / 2, text: x.text, id: x.id }))
+  }
+  const put = (l: string[], w: Line[]): string[] => day
+    ? doc.setToc(l, w.filter((x) => !x.raw).map((x) => ({ id: x.id ?? block(), ind: doc.INDENT.repeat(x.depth), text: x.text })))
+    : doc.setSection(l, key(), toBody(w))
+  const write = async (w: Line[]) => {
+    if (raw === null) return
+    const e = stamp.parse(toLines(raw))
+    const text = toText(day ? stamp.join(stamp.update(e, put(stamp.texts(e), w), dates.stampNow())) : put(toLines(raw), w))
+    if (text === raw) return
+    const c = await app.store.save(name, raw, text)
+    raw = c.after
+    lines = await load()
+    list = parts()
+  }
+  const clean = (w: Line[]) => w.filter((x) => x.raw || filled(x.text))
+  const same = (a: Line[], b: Line[]) => JSON.stringify(clean(a).map((x) => [x.raw ? 0 : x.depth, x.text, day ? x.id : 0])) === JSON.stringify(clean(b).map((x) => [x.raw ? 0 : x.depth, x.text, day ? x.id : 0]))
+
+  let ed: Bullets | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let commit: () => Promise<void>, turn: () => void
+  let write2: HTMLElement
+  const none = () => {}
+  let focus: () => void = none
+  const finish = async () => {
+    await commit()
+    if (day) { if (!await app.back()) await app.today() } else await app.go({ v: 'upper', name, focus: key() }, { replace: true }).then(() => app.drop('upper', name))
+  }
+  const title = shown(name)
+  const h1 = h('h1', null, side && title.sub ? `${title.main}（${title.sub}）` : title.main, h('small', null, ` ${t('をまとめる')}`))
+  const ai = day && h('button', { type: 'button', class: 'btn', onclick: () => void app.go({ v: 'ai', name }) }, t('AIで作る'))
+  const form = !app.phone && choice([{ v: 'side' as const, label: t('左右') }, { v: 'chat' as const, label: t('チャット') }], app.settings.sum,
+    async (v) => { await app.set({ sum: v }); await app.go({ v: 'sum', name, child: day ? undefined : key() }, { replace: true }) }, t('まとめる時'))
+
+  if (side) {
+    const right = h('section', { class: 'write', 'aria-label': day ? t('目次') : t('{0}の結論', title.main) })
+    const save = async () => { clearTimeout(timer); if (ed) await write(ed.get()) }
+    commit = async () => { if (ed) { ed.set(ed.get()); await save() } }
+    const change = () => { clearTimeout(timer); timer = setTimeout(() => void save(), 500) }
+    const keys = [
+      { key: 'Tab', run: () => { void step(1); return true }, shift: () => { void step(-1); return true } },
+      { key: 'Mod-q', run: () => { void finish(); return true } },
+    ]
+    const build = () => {
+      ed?.destroy()
+      ed = bullets({ lines: items(), id: day ? block : undefined, label: day ? t('目次') : t('{0}の結論', list[at]?.label ?? ''), change, keys })
+      if (day) fill(right, h('h2', null, t('目次')), ed.el)
+      else fill(right, h('h2', null, t('{0}の結論', title.main)), list.map((x, i) => {
+        const b = doc.sectionBody(lines, x.key)
+        if (i === at) return h('div', { class: 'part now' }, h('h3', { class: x.key === dates.today() ? 'today' : undefined }, dates.label(x.key)), ed!.el)
+        if (!b.length) return null
+        return h('div', { class: 'part', onclick: async () => { await commit(); at = i; await show(); turn() } }, h('h3', { class: x.key === dates.today() ? 'today' : undefined }, dates.label(x.key)), body(b, app.links))
+      }))
+    }
+    build()
+    turn = () => {
+      if (day) ed!.goto(block())
+      else {
+        build()
+        const v = ed!.view, l = v.state.doc.line(v.state.doc.lines)
+        // 書いてあれば、その下に続きの行を
+        if (filled(l.text)) v.dispatch({ changes: { from: l.to, insert: '\n' }, selection: { anchor: l.to + 1 } })
+        right.querySelector('.now')?.scrollIntoView({ block: 'nearest' })
+      }
+      ed!.focus()
+    }
+    focus = turn
+    write2 = right
+  } else {
+    // スマホ：読む文章が上、自分の箇条書きが入力欄のすぐ上
+    const mine = h('div', { class: 'mine' })
+    const area = h('textarea', { rows: 1 })
+    let depth = 0, fix = -1
+    const dot = h('span', { class: 'dot d0', 'aria-hidden': true }, '•')
+    const here = () => (day ? items().filter((x) => x.id === block()) : items())
+    const paint = () => {
+      const l = here()
+      area.placeholder = day ? t('目次に書く') : t('{0}の結論を書く', dates.kind(key()) === 'day' ? t('{0}日', +key().slice(8)) : list[at]?.label ?? '')
+      area.setAttribute('aria-label', area.placeholder)
+      dot.className = `dot d${depth}`
+      area.style.paddingLeft = `${1.75 + depth * 1}rem`
+      dot.style.left = `${0.75 + depth * 1}rem`
+      dot.hidden = depth === 0 && !area.value
+      mine.hidden = !l.length
+      fill(mine, l.map((x, i) => {
+        const el = x.raw ? h('div', { class: 'ln' }, x.text) : bullet(x.depth, ...inline(x.text, app.links))
+        if (i === fix) el.classList.add('fixing')
+        if (!x.raw) el.addEventListener('click', () => { fix = i; depth = x.depth; area.value = x.text; paint(); grow(area); area.focus() })
+        return el
+      }))
+      mine.scrollTop = mine.scrollHeight
+    }
+    const add = async () => {
+      const text = area.value.trim().replace(/\s*\n\s*/g, ' ')
+      const all = items(), own = here()
+      if (fix >= 0) {
+        const k = all.indexOf(all.filter((x) => !day || x.id === block())[fix])
+        if (text) all[k] = { ...all[k], text, depth }
+        else all.splice(k, 1)
+      } else if (text) {
+        const row: Line = { depth, text, id: day ? block() : undefined }
+        const last = own.length ? all.lastIndexOf(all.filter((x) => !day || x.id === block()).at(-1)!) : all.filter((x) => (x.id ?? 0) < (day ? block() : Infinity)).length - 1
+        all.splice(last + 1, 0, row)
+      } else return
+      fix = -1
+      area.value = ''
+      await write(day ? all : doc.fixIndent(all.map((x) => ({ ...x, ind: '  '.repeat(x.depth) }))).map((x) => (x.raw ? x : { ...x, depth: x.ind.length / 2 })))
+      paint()
+      grow(area)
+    }
+    const limit = () => { const l = here().filter((x) => !x.raw); const k = fix >= 0 ? fix : l.length; const all = items().filter((x) => !x.raw && (!day || (x.id ?? 0) <= block())); const up = fix >= 0 ? l[k - 1] : l.at(-1) ?? all.at(-1); return up ? Math.min(up.depth + 1, doc.DEPTH - 1) : 0 }
+    area.addEventListener('beforeinput', (e) => {
+      if (area.selectionStart !== 0 || area.selectionEnd !== 0) return
+      if (e.inputType === 'insertText' && (e.data === ' ' || e.data === '　')) { e.preventDefault(); depth = Math.min(depth + 1, limit()); paint() }
+      else if (e.inputType === 'deleteContentBackward' && depth > 0) { e.preventDefault(); depth--; paint() }
+    })
+    area.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Backspace' && !area.value && depth > 0) { e.preventDefault(); depth--; paint() }
+      else if (e.key === 'Enter') { e.preventDefault(); void add() }
+      else if (e.key === 'Tab') { e.preventDefault(); void step(e.shiftKey ? -1 : 1) }
+      else if (e.key === 'q' && e.ctrlKey) { e.preventDefault(); void finish() }
+    })
+    area.addEventListener('input', () => { app.remember('draft-sum', area.value ? `${name} ${key()} ${area.value}` : ''); dot.hidden = depth === 0 && !area.value; grow(area) })
+    commit = async () => { if (filled(area.value)) await add(); app.remember('draft-sum', '') }
+    turn = () => { fix = -1; depth = here().at(-1)?.depth ?? 0; paint() }
+    const kept = app.state['draft-sum']
+    if (kept?.startsWith(`${name} `)) { const [, k, ...x] = kept.split(' '); const i = list.findIndex((y) => y.key === k); if (i >= 0) { at = i; area.value = x.join(' ') } }
+    depth = here().at(-1)?.depth ?? 0
+    write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, label, count), mine,
+      h('div', { class: 'bar' }, back, next, h('div', { class: 'field' }, dot, area), h('button', { type: 'button', class: 'send', 'aria-label': t('足す'), onclick: () => void add() }, icon('up'))))
+    paint()
+    focus = () => { paint(); grow(area); if (!app.phone) area.focus() }
+    let x = 0, y = 0
+    read.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY }, { passive: true })
+    read.addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - x, dy = e.changedTouches[0].clientY - y; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) void step(dx < 0 ? 1 : -1) })
+  }
+
+  const el = side
+    ? h('div', { class: 'screen sum' },
+      h('header', { class: 'top' }, h1, h('span', { class: 'grow' }), form, h('button', { type: 'button', class: 'btn', onclick: () => void finish() }, t('終わる'))),
+      h('main', { class: 'two', style: { gridTemplateColumns: `${app.settings.left}fr 1px ${1 - app.settings.left}fr` } },
+        h('section', { class: 'left', 'aria-label': t('もとの文') }, h('div', { class: 'status' }, label, count), read, more), split(app), write2),
+      h('footer', { class: 'foot' }, h('div', { class: 'keys grow' }, [['Space', t('行の頭で一段下げる')], ['Backspace', t('一段戻す')], ['Tab', t('次へ')], ['Ctrl+Q', t('終わる')]].map(([k, l]) => h('span', null, h('kbd', null, k), ` ${l}`))), ai, back, next))
+    : h('div', { class: 'screen sum chat' },
+      h('header', { class: 'top' }, iconButton('back', t('終わる'), () => void finish()), h1, h('span', { class: 'grow' }), form, ai),
+      h('main', { class: 'card' }, read, more), write2)
+  const size = new ResizeObserver(status)
+  return {
+    el,
+    async refresh() {
+      const now = await app.store.read(name)
+      if (now === raw) return
+      if (ed && !same(ed.get(), items())) await write(ed.get()) // 書きかけと合わせる
+      else raw = now
+      lines = await load()
+      const k = key()
+      list = parts()
+      at = Math.max(0, list.findIndex((x) => x.key === k))
+      if (ed) { if (!same(ed.get(), items())) ed.set(items()) } else focus()
+      status()
+    },
+    flush: () => commit(),
+    close: () => { size.disconnect(); clearTimeout(timer); ed?.destroy() },
+    shown() { size.observe(read); void show().then(focus) },
+    key(e) { if (e.key === 'q' && (e.ctrlKey || e.metaKey)) { void finish(); return true } return false },
+  }
+}
+/** 左右の幅を変える */
+function split(app: App): HTMLElement {
+  const el = h('div', { class: 'split', role: 'separator', 'aria-orientation': 'vertical' })
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    el.setPointerCapture(e.pointerId)
+    const box = el.parentElement!.getBoundingClientRect()
+    let left = app.settings.left
+    const move = (m: PointerEvent) => { left = Math.max(0.25, Math.min(0.75, (m.clientX - box.left) / box.width)); el.parentElement!.style.gridTemplateColumns = `${left}fr 1px ${1 - left}fr` }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', () => { el.removeEventListener('pointermove', move); void app.set({ left }) }, { once: true })
+  })
+  return el
+}

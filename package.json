@@ -7,7 +7,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "test:e2e": "node build.mjs && xvfb-run -a env ALMANOTE_HEADLESS=1 nice playwright test"
   },
   "author": "Yurii7812",
   "homepage": "https://github.com/Yurii7812/almanote",
@@ -20,6 +23,13 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@replit/codemirror-vim": "^6.4.0",
     "budoux": "^0.11.0"
-  }
+  },
+  "main": "dist/main.mjs",
+  "desktopName": "almanote-app.desktop"
 }

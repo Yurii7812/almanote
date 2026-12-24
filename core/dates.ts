@@ -96,3 +96,14 @@ export function now(t = new Date()): string {
   const a = Math.abs(o)
   return `${stampNow(t)}${o < 0 ? '-' : '+'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`
 }
+
+/** 並べる時に使う、その終わりの日（index は、どの日より後ろ＝一番古い所） */
+export function lastDay(name: string): string {
+  switch (kind(name)) {
+    case 'week': return `${name.slice(0, 7)}-${pad(week(name)!.to)}`
+    case 'month': return `${name}-32`
+    case 'year': return `${name}-13`
+    case 'index': return ''
+    default: return name
+  }
+}

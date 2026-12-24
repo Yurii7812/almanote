@@ -1,0 +1,191 @@
+:root {
+  --bg: #fff; --fg: #111; --sub: #5f5f5f; --faint: #6b6b6b; --line: #e4e4e4; --mid: #bdbdbd; --edge: #8a8a8a;
+  --say: #eee; --in: #fff; --pick: #e4e4e4; --red: #d0202a; --link: #007a6c; --head: #a85b00; --rule: #7a3fb0;
+  --d0: #c2295a; --d1: #2f5fd0; --d2: #3d7a14; --d3: #a85b00;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) {
+  --bg: #111; --fg: #f0f0f0; --sub: #a6a6a6; --faint: #9a9a9a; --line: #2c2c2c; --mid: #4a4a4a; --edge: #7a7a7a;
+  --say: #262626; --in: #111; --pick: #2e2e2e; --red: #ff6b70; --link: #4fc7b5; --head: #e2a04a; --rule: #bd93e6;
+  --d0: #ff7ba3; --d1: #86a9ff; --d2: #8fce5c; --d3: #e2a04a;
+  color-scheme: dark;
+} }
+:root[data-theme=dark] {
+  --bg: #111; --fg: #f0f0f0; --sub: #a6a6a6; --faint: #9a9a9a; --line: #2c2c2c; --mid: #4a4a4a; --edge: #7a7a7a;
+  --say: #262626; --in: #111; --pick: #2e2e2e; --red: #ff6b70; --link: #4fc7b5; --head: #e2a04a; --rule: #bd93e6;
+  --d0: #ff7ba3; --d1: #86a9ff; --d2: #8fce5c; --d3: #e2a04a;
+  color-scheme: dark;
+}
+html { font-size: 16px }
+html[data-size=small] { font-size: 14px }
+html[data-size=large] { font-size: 18px }
+html[data-size=huge] { font-size: 21px }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html, body, #app { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.75 'Noto Sans JP', 'Noto Sans CJK JP', 'Hiragino Sans', 'Yu Gothic UI', system-ui, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent }
+button, input, textarea { font: inherit; color: inherit }
+button { cursor: pointer; background: none; border: 0; padding: 0 }
+button:disabled { cursor: default; color: var(--mid) }
+:focus-visible { outline: 2px solid var(--d1); outline-offset: 1px }
+textarea:focus-visible, input:focus-visible, .cm-editor.cm-focused { outline: none }
+[tabindex="-1"]:focus { outline: none }
+a { color: var(--link) }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: 1.25rem; line-height: 1.4; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+h1 small { font-size: .94rem; font-weight: 400; color: var(--sub) }
+hr { border: 0; border-top: 1px solid var(--mid); margin: 1.25rem 0; width: 100% }
+mark { background: var(--fg); color: var(--bg); padding: 0 .1em }
+kbd { font: inherit; font-weight: 700; color: var(--fg) }
+.grow { flex: 1; min-width: 0 }
+.today, .red { color: var(--red) !important }
+.none { color: var(--sub) }
+.icon { flex: none } .icon .hole { fill: var(--bg) }
+.ic { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 8px }
+.btn { min-height: 36px; padding: 0 1rem; border: 1px solid var(--edge); border-radius: 8px; font-size: .875rem; font-weight: 500; background: var(--bg); white-space: nowrap; flex: none }
+.btn.dark { background: var(--fg); color: var(--bg); border-color: var(--fg) }
+.btn.dark:disabled { background: var(--mid); border-color: var(--mid) }
+.btn.tall { min-height: 48px; font-size: .94rem }
+.btn.wide { min-width: 140px }
+.txtbtn { min-height: 44px; padding: 0 .75rem; font-weight: 700; white-space: nowrap }
+.linkbtn { min-height: 48px; text-decoration: underline }
+.choice { display: flex; border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; flex: none }
+.choice button { height: 34px; padding: 0 .875rem; font-size: .875rem; white-space: nowrap }
+.choice button[aria-pressed=true] { background: var(--fg); color: var(--bg) }
+
+.screen { height: 100%; display: flex; flex-direction: column }
+.top { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); flex: none }
+.slot { flex: 1; min-width: 0 }
+.date { display: flex; align-items: center }
+.datebtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700 }
+.date, .datebtn { min-width: 0 } .datebtn > * { flex: none } .datebtn .y { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--faint); font-weight: 400 } .datebtn .icon { color: var(--faint) }
+.datebtn .today { font-size: 1.375rem }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain }
+
+/* 吹き出し */
+.chat { display: flex; flex-direction: column; overflow-anchor: none }
+.chat .push { flex: 1 }
+.flow { width: 100%; max-width: 808px; margin: 0 auto; padding: 24px }
+.flow section { display: flex; flex-direction: column; align-items: flex-end; gap: 8px }
+.flow section + section { margin-top: 32px }
+.flow section:only-child .dayline { display: none }
+.dayline { align-self: center; font-size: .8125rem; color: var(--sub) }
+.toc { align-self: stretch; padding-bottom: 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); cursor: pointer }
+.row { max-width: 85%; display: flex; align-items: center; justify-content: flex-end; gap: 8px; position: relative; touch-action: pan-y }
+.answer { opacity: 0 } .row:hover .answer, .answer:focus-visible { opacity: 1 }
+.bubble { background: var(--say); border-radius: 18px; padding: 10px 14px 6px; min-width: 0; overflow-wrap: anywhere }
+.bubble time { display: block; text-align: right; font-size: .75rem; line-height: 1.6; color: var(--sub) }
+.no-time .bubble time { display: none } .no-time .bubble { padding-bottom: 10px }
+.bubble hr { margin: .5rem 0 }
+.quote { display: block; width: 100%; text-align: left; background: var(--in); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; line-height: 1.6 }
+.quote small { display: block; font-size: .75rem; color: var(--sub) } .quote span { font-size: .875rem; color: var(--sub) }
+.flash { outline: 2px solid var(--d1); outline-offset: 2px }
+img { max-width: 100%; max-height: 60vh; border-radius: 8px; display: block; cursor: zoom-in; margin: 4px 0 }
+.fix { width: min(560px, 70vw); border: 1px solid var(--edge); border-radius: 8px; background: var(--in); padding: 8px 10px; resize: none; display: block }
+.fixbar { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0 4px }
+.swipe { position: absolute; right: 0; opacity: 0; width: 40px; height: 40px; border-radius: 20px; background: var(--fg); color: var(--bg); display: flex; align-items: center; justify-content: center; pointer-events: none; transform: translateX(8px) }
+
+/* 読む形 */
+.ln, .li { overflow-wrap: anywhere }
+.ln.head { font-weight: 700 } .ln.cite { border-left: 3px solid var(--mid); padding-left: 10px }
+.ln.code { font-family: ui-monospace, monospace; font-size: .875rem; white-space: pre-wrap } .ln.ref { color: var(--sub) }
+.gap { height: .8rem }
+.li { display: flex; gap: 8px; padding: 3px 0; line-height: 1.6 } .li .txt { min-width: 0 }
+.dot { font-weight: 700; flex: none } .d0 > .dot, .dot.d0 { color: var(--d0) } .d1 > .dot, .dot.d1 { color: var(--d1) } .d2 > .dot, .dot.d2 { color: var(--d2) } .d3 > .dot, .dot.d3 { color: var(--d3) }
+
+/* 入力欄 */
+.composer { flex: none; border-top: 1px solid var(--line); padding: 12px 24px 16px }
+.composer .inner { max-width: 760px; margin: 0 auto }
+.bar { display: flex; gap: 8px; align-items: flex-end }
+.bar textarea { flex: 1; min-width: 0; min-height: 48px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); padding: 9px 14px; resize: none; line-height: 1.75 }
+.bar textarea::placeholder { white-space: nowrap; overflow: hidden; color: var(--faint) }
+.send { width: 44px; height: 44px; border-radius: 22px; background: var(--fg); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none }
+.reply { display: flex; align-items: center; padding-bottom: 8px }
+.reply .to { flex: 1; min-width: 0; border-left: 3px solid var(--fg); padding-left: 12px; font-size: .875rem; line-height: 1.6 } .reply small { color: var(--sub); font-size: .75rem }
+
+/* 週から上 */
+.tabs { display: flex }
+.tabs button { min-width: 44px; height: 60px; padding: 0 10px; color: var(--sub); border-bottom: 2px solid transparent }
+.tabs button[aria-current=page] { color: var(--fg); font-weight: 700; border-color: var(--fg) }
+.col { max-width: 808px; margin: 0 auto; padding: 12px 24px }
+.steps { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-bottom: 4px } .steps .sub { color: var(--sub); font-size: .875rem }
+.sections section { display: flex; gap: 24px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.sections h2 { width: 64px; flex: none; font-size: 1.25rem; line-height: 1.5 } .sections h2 small { font-size: .875rem; font-weight: 400; color: var(--sub) }
+.sections h2 button { font-weight: 700; text-align: left; min-height: 32px; white-space: nowrap }
+.sections .in { flex: 1; min-width: 0; font-size: 1.0625rem; cursor: text }
+
+/* まとめる */
+.two { flex: 1; min-height: 0; display: grid }
+.sum .left, .sum .write { min-width: 0; min-height: 0; padding: 28px 40px 12px; display: flex; flex-direction: column }
+.sum .write { overflow-y: auto; display: block }
+.split { background: var(--mid); cursor: col-resize; position: relative; touch-action: none } .split::after { content: ''; position: absolute; inset: 0 -6px }
+.status { display: flex; justify-content: space-between; font-size: .875rem; color: var(--sub); margin-bottom: 12px }
+.read { flex: 1; min-height: 0; overflow-y: auto; font-size: 1.0625rem; line-height: 1.9; scrollbar-width: none; position: relative } .read::-webkit-scrollbar { display: none }
+.read h3 { font-size: 1.0625rem; margin-top: 1rem } .read h3:first-child { margin-top: 0 }
+.more { flex: none; min-height: 1.6rem; font-size: .8125rem; color: var(--sub); text-align: center }
+.write h2 { font-size: .875rem; color: var(--sub); margin-bottom: 12px } .write h3 { font-size: 1.0625rem; margin-top: 16px }
+.write .part { font-size: 1.0625rem } .write .part:not(.now) { cursor: pointer }
+.foot { flex: none; border-top: 1px solid var(--line); padding: 12px 24px; display: flex; align-items: center; gap: 12px } .foot .btn { min-height: 44px; font-size: .94rem }
+.keys { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .8125rem; color: var(--sub) }
+.sum.chat .card { flex: 1; min-height: 0; padding: 16px 24px 0; display: flex; flex-direction: column; width: 100%; max-width: 808px; margin: 0 auto }
+.sum.chat .read { flex: 0 1 auto; border: 1px solid var(--edge); border-radius: 18px; padding: 10px 16px; width: 86% }
+.writebar { flex: none; border-top: 1px solid var(--mid); padding: 6px 24px 12px } .writebar > * { max-width: 760px; margin-left: auto; margin-right: auto } .writebar .status { margin-bottom: 4px; font-size: .8125rem }
+.mine { width: fit-content; max-width: min(80%, 620px) !important; margin-right: max(0px, calc((100% - 760px) / 2)) !important; margin-bottom: 12px !important; background: var(--say); border-radius: 18px; padding: 8px 14px; max-height: 26vh; overflow-y: auto; cursor: pointer }
+.mine .fixing { outline: 2px solid var(--d1); border-radius: 6px }
+.field { position: relative; flex: 1; min-width: 0; display: flex } .field textarea { width: 100% } .field .dot { position: absolute; top: 9px }
+
+/* 編集欄 */
+.cm-editor { font-size: 1.0625rem; background: transparent } .cm-editor .cm-scroller { font-family: inherit; line-height: 1.8; overflow: visible }
+.cm-editor .cm-content { padding: 0; caret-color: var(--fg) } .cm-editor .cm-line { padding: 0 }
+.cm-editor .cm-cursor { border-left: 2px solid var(--fg) }
+.cm-editor .cm-li { line-height: 1.6; padding-top: 3px; padding-bottom: 3px; position: relative; text-indent: -1rem } .cm-li .dot { display: inline-block; width: 1rem; text-indent: 0 }
+.cm-editor .cm-li > * { text-indent: 0 }
+.cm-editor .cm-placeholder { color: var(--faint) }
+.pagewrap { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.page .cm-editor { max-width: 768px; min-height: 100%; margin: 0 auto; padding: 24px 24px 40vh }
+.pg-head { font-weight: 700; font-size: 1.1875rem; line-height: 1.9; color: var(--head) } .pg-rule { color: var(--rule) } .pg-link { color: var(--link); text-decoration: underline; cursor: pointer }
+.cm-editor .cm-fat-cursor { background: var(--fg) !important; color: var(--bg) !important }
+.pagewrap > .keys { flex: none; border-top: 1px solid var(--line); padding: 8px 24px }
+
+/* 検索 */
+.search .top input { flex: 0 1 420px; min-width: 0; height: 40px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); padding: 0 14px }
+.search .two { grid-template-columns: 440px 1fr }
+.search .left { border-right: 1px solid var(--mid); min-height: 0; display: flex; flex-direction: column } .hits { overflow-y: auto; flex: 1; min-height: 0 }
+.count { padding: 10px 24px 4px; font-size: .8125rem; color: var(--sub); min-height: 2.4rem }
+.hit { display: flex; align-items: center; padding: 10px 24px; border-bottom: 1px solid var(--line); cursor: pointer; line-height: 1.6; overflow-wrap: anywhere } .hit small { color: var(--sub); font-size: .8125rem }
+.hit[aria-current=true] { background: var(--pick) }
+.context { padding: 28px 40px; overflow-y: auto; min-height: 0 } .ctxhead { display: flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--sub); margin-bottom: 12px } .ctx { font-size: 1.0625rem; line-height: 1.9 }
+
+/* 設定・AI */
+.cols { max-width: 1168px; margin: 0 auto; padding: 8px 24px 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 56px }
+.settings h2 { padding: 18px 0 4px; font-size: .875rem; color: var(--sub) }
+.setrow { display: flex; align-items: center; gap: 24px; min-height: 52px; border-bottom: 1px solid var(--line); width: 100%; text-align: left } .setrow .val { color: var(--sub); font-size: .94rem }
+.setrow .btn { max-width: 60%; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto }
+.ai .two { grid-template-columns: 9fr 7fr } .steps3 { padding: 12px 40px; overflow-y: auto; max-width: 640px }
+.step { display: flex; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--line) } .step h2 { font-size: 1.0625rem } .step p { margin: 2px 0 10px; font-size: .94rem; line-height: 1.6; color: var(--sub) }
+.num { width: 28px; height: 28px; border: 1px solid var(--fg); border-radius: 14px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: .94rem; flex: none }
+.btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px } .note { min-height: 2.4rem; padding-top: 12px }
+.ai .side { border-left: 1px solid var(--mid); padding: 20px 32px; display: flex; flex-direction: column; min-height: 0 }
+.manual { width: 100%; flex: 1; min-height: 0; border: 0; background: transparent; resize: none; font-size: .94rem; line-height: 1.75 } .manualbox { flex: 1; min-height: 0; display: flex; padding: 12px 24px; max-width: 808px; width: 100%; margin: 0 auto }
+
+/* 小さく出るもの */
+.toast { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); background: var(--fg); color: var(--bg); border-radius: 8px; padding: 6px 8px 6px 16px; display: flex; align-items: center; gap: 12px; font-size: .875rem; z-index: 9; max-width: calc(100vw - 32px); min-height: 44px } .toast button { min-height: 36px; padding: 0 12px; font-weight: 700; text-decoration: underline; white-space: nowrap }
+dialog { color: var(--fg); background: var(--bg) }
+.menu { position: fixed; margin: 0; inset: auto; padding: 6px; border: 1px solid var(--edge); border-radius: 10px; min-width: 160px } .menu::backdrop { background: transparent } .menu button { display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; border-radius: 6px } .menu button:hover { background: var(--say) }
+.zoom { border: 0; padding: 0; max-width: 100vw; max-height: 100vh; width: 100vw; height: 100vh; background: rgb(0 0 0 / .9) } .zoom[open] { display: flex; align-items: center; justify-content: center } .zoom img { max-width: 96vw; max-height: 96vh; cursor: zoom-out }
+
+/* スマホ */
+.phone #app { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+.phone .top { min-height: 52px; padding: 0 4px 0 16px; gap: 0 } .phone .top:has(> .ic:first-child) { padding-left: 4px } .phone h1 { font-size: 1.125rem } .phone h1 small { font-size: .875rem }
+.phone .date .ic { margin-left: -12px }
+.phone .flow { padding: 16px } .phone .row { max-width: 92% }
+.phone .composer, .phone .writebar { padding: 8px 8px 8px; } .phone .bar { gap: 4px } .phone .bar textarea { min-height: 44px; padding: 7px 14px }
+.phone .reply { padding: 0 8px 8px } .phone .writebar .status { padding: 0 8px }
+.phone .tabs { border-bottom: 1px solid var(--line); padding: 0 6px; flex: none } .phone .tabs button { height: 44px }
+.phone .col { padding: 10px 16px } .phone .btn { min-height: 44px } .phone .sections section { gap: 8px } .phone .sections h2 { width: 60px; font-size: 1.125rem } .phone .sections section:has(h2 button:not(:has(small))) h2 { width: 76px } .phone .sections .in { font-size: 1rem }
+.phone .sum.chat .card { padding: 16px 16px 0 } .phone .sum.chat .read { width: 90%; font-size: 1rem; line-height: 1.7 } .phone .mine { margin-right: 8px !important; max-height: 30vh }
+.phone .sum h1 { flex: 0 1 auto } .phone .top > .btn { margin-right: 4px }
+.phone .search .top input { flex: 1; margin-right: 4px; height: 44px } .phone .search .two { grid-template-columns: 1fr } .phone .search .left { border: 0 } .phone .hit { padding: 10px 8px 10px 16px } .phone .count { padding-left: 16px }
+.phone .cols { grid-template-columns: 1fr; padding: 0 16px 32px } .phone .steps3 { padding: 0 16px } .phone .setrow { min-height: 44px }
+.phone .manualbox { padding: 8px 16px } .phone .toast { bottom: 84px; width: max-content }
+@media (max-height: 480px) { .phone .mine { max-height: 3.4rem } }

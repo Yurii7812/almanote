@@ -1,0 +1,49 @@
+import type { Settings } from '../core/host.ts'
+import type { App, View } from './app.ts'
+import { popup } from './day.ts'
+import { h } from './dom.ts'
+import { choice, iconButton } from './head.ts'
+import { t } from './lang.ts'
+
+export async function settingsView(app: App): Promise<View> {
+  const s = app.settings
+  const again = () => app.go({ v: 'settings' }, { replace: true })
+  const place = await app.host.place()
+  const row = (label: string, ...right: (Node | string)[]) => h('div', { class: 'setrow' }, h('span', { class: 'grow' }, label), ...right)
+  /** 選ぶもの。PC は並べ、スマホは今の値だけを出して、押すと選ぶ */
+  const pick = <K extends keyof Settings>(label: string, k: K, items: [Settings[K], string][], redraw = false): HTMLElement => {
+    const set = async (v: Settings[K]) => { await app.set({ [k]: v } as Partial<Settings>); if (redraw || app.phone) await again() }
+    if (!app.phone) return row(label, choice(items.map(([v, l]) => ({ v, label: l })), s[k], (v) => void set(v), label))
+    const now = items.find(([v]) => v === s[k])?.[1] ?? String(s[k])
+    return h('button', { type: 'button', class: 'setrow', onclick: (e: MouseEvent) => popup(e.clientX, e.clientY, items.map(([v, l]) => [l, () => void set(v)])) }, h('span', { class: 'grow' }, label), h('span', { class: 'val' }, now))
+  }
+  const act = (label: string, value: string, run: () => void) => app.phone
+    ? h('button', { type: 'button', class: 'setrow', onclick: run }, h('span', { class: 'grow' }, label), h('span', { class: 'val' }, value))
+    : row(label, h('button', { type: 'button', class: 'btn', onclick: run, 'aria-label': label }, value))
+  const h2 = (x: string) => h('h2', null, x)
+  const on = (a: string, b: string): [boolean, string][] => [[true, a], [false, b]]
+
+  const looks = [h2(t('見た目')),
+    pick(t('文字の大きさ'), 'size', [['small', t('小')], ['medium', t('中')], ['large', t('大')], ['huge', t('特大')]]),
+    pick(t('明るさ'), 'theme', [['light', t('明るい')], ['dark', t('暗い')], ['system', app.host.platform === 'android' ? t('端末に合わせる') : t('PCに合わせる')]]),
+    pick(t('書いた時刻'), 'time', on(t('出す'), t('隠す'))),
+    pick(t('言語'), 'lang', [['ja', '日本語'], ['en', 'English'], ['ru', 'Русский']], true)]
+  const shape = [h2(t('形')),
+    !app.phone && pick(t('書く時'), 'write', [['chat', t('チャット')], ['page', t('ページ')]]),
+    !app.phone && pick(t('まとめる時'), 'sum', [['side', t('左右')], ['chat', t('チャット')]]),
+    !app.phone && pick(t('ページでVimのキーを使う'), 'vim', on(t('使う'), t('使わない'))),
+    pick(t('1ブロックの行数'), 'lines', [[20, '20'], [30, '30'], [50, '50']]),
+    pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない')))]
+  const where = [h2(t('置き場所')),
+    act(t('置き場所'), place, async () => { if (await app.host.choosePlace()) { app.toast(t('置き場所を変えました。前の中身は、前の所にそのままあります')); await app.today() } }),
+    act(t('控え（30日分）'), t('開く'), () => void app.host.openBackup())]
+  const manuals = [h2(t('マニュアル（AIが読む決まり）')),
+    act(t('目次のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'toc' })),
+    act(t('書き方のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'writing' }))]
+  const leave = () => void app.leave()
+  const el = h('div', { class: 'screen settings' },
+    app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('設定')))
+      : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
+    h('main', { class: 'scroll' }, h('div', { class: 'cols' }, h('div', null, looks, shape), h('div', null, where, manuals))))
+  return { el, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
+}
