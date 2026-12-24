@@ -19,13 +19,16 @@ function regions(base: string[], a: string[], b: string[]): Region[] {
     const from = first.a
     let to = first.a + first.an
     let i1 = i, j1 = j
-    // 重なる所と、同じ所への書き足し（すぐ後ろに続くもの）をまとめる
-    for (let grew = true; grew;) {
-      grew = false
-      const joins = (h: { a: number; an: number } | undefined) =>
-        h !== undefined && (h.a < to || h.a === from || (h.an === 0 && h.a === to))
-      while (joins(ha[i1])) { to = Math.max(to, ha[i1].a + ha[i1].an); i1++; grew = true }
-      while (joins(hb[j1])) { to = Math.max(to, hb[j1].a + hb[j1].an); j1++; grew = true }
+    // 重なる所をまとめる。すぐ後ろへの書き足しは、こちらも書き足している時だけ（書き換えただけの行の後ろなら、別の所）
+    let grown = false
+    const joins = (h: { a: number; an: number } | undefined) =>
+      h !== undefined && (h.a < to || (h.a === from && h.an === 0 && to === from) || (h.an === 0 && h.a === to && grown))
+    const take = (h: { a: number; an: number; bn: number }) => { to = Math.max(to, h.a + h.an); grown ||= h.bn > h.an }
+    if (first === x) take(ha[i1++]); else take(hb[j1++])
+    for (let more = true; more;) {
+      more = false
+      while (joins(ha[i1])) { take(ha[i1++]); more = true }
+      while (joins(hb[j1])) { take(hb[j1++]); more = true }
     }
     const shift = (h: typeof ha, s: number, e: number) => h.slice(s, e).reduce((n, k) => n + k.bn - k.an, 0)
     const na = da + shift(ha, i, i1), nb = db + shift(hb, j, j1)

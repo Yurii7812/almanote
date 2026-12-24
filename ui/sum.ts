@@ -103,15 +103,23 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   const put = (l: string[], w: Line[]): string[] => day
     ? doc.setToc(l, w.filter((x) => !x.raw).map((x) => ({ id: x.id ?? block(), ind: doc.INDENT.repeat(x.depth), text: x.text })))
     : doc.setSection(l, key(), toBody(w))
-  const write = async (w: Line[]) => {
+  // 保存と読み直しは、1つずつ順番に（重なると、打ったばかりの字を消してしまう）
+  let work: Promise<void> = Promise.resolve()
+  const inLine = (f: () => Promise<void>): Promise<void> => { const p = work.then(f); work = p.catch(() => {}); return p }
+  // 書く中身は、番が来てから取り出す（待っている間に、外の変更が入るかもしれない）
+  const write = (w: () => Line[] | undefined) => inLine(async () => { const x = w(); if (x) await writeNow(x) })
+  const writeNow = async (w: Line[]) => {
     if (raw === null) return
     const e = stamp.parse(toLines(raw))
     const text = toText(day ? stamp.join(stamp.update(e, put(stamp.texts(e), w), dates.stampNow())) : put(toLines(raw), w))
     if (text === raw) return
     const c = await app.store.save(name, raw, text)
-    raw = c.after
-    lines = await load()
+    // 外の変更も一緒に入った時：書く欄に取り込む。その間にまた打っていたら、次に合わせる（raw は、書く欄のもとになった中身）
+    const typed = ed !== undefined && !same(ed.get(), w)
+    raw = typed ? text : c.after
+    lines = stamp.texts(stamp.parse(toLines(raw)))
     list = parts()
+    if (ed && !typed && c.after !== text) ed.set(items())
   }
   const clean = (w: Line[]) => w.filter((x) => x.raw || filled(x.text))
   const same = (a: Line[], b: Line[]) => JSON.stringify(clean(a).map((x) => [x.raw ? 0 : x.depth, x.text, day ? x.id : 0])) === JSON.stringify(clean(b).map((x) => [x.raw ? 0 : x.depth, x.text, day ? x.id : 0]))
@@ -121,7 +129,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   let commit: () => Promise<void>, turn: () => void
   let write2: HTMLElement
   const none = () => {}
-  let focus: () => void = none
+  let focus: () => void = none, repaint: () => void = none
   const finish = async () => {
     await commit()
     if (day) { if (!await app.back()) await app.today() } else await app.go({ v: 'upper', name, focus: key() }, { replace: true }).then(() => app.drop('upper', name))
@@ -134,7 +142,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
 
   if (side) {
     const right = h('section', { class: 'write', 'aria-label': day ? t('目次') : t('{0}の結論', title.main) })
-    const save = async () => { clearTimeout(timer); if (ed) await write(ed.get()) }
+    const save = async () => { clearTimeout(timer); await write(() => ed?.get()) }
     commit = async () => { if (ed) { ed.set(ed.get()); await save() } }
     const change = () => { clearTimeout(timer); timer = setTimeout(() => void save(), 500) }
     const keys = [
@@ -191,20 +199,20 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       mine.scrollTop = mine.scrollHeight
     }
     const add = async () => {
-      const text = area.value.trim().replace(/\s*\n\s*/g, ' ')
-      const all = items(), own = here()
-      if (fix >= 0) {
-        const k = all.indexOf(all.filter((x) => !day || x.id === block())[fix])
-        if (text) all[k] = { ...all[k], text, depth }
-        else all.splice(k, 1)
-      } else if (text) {
-        const row: Line = { depth, text, id: day ? block() : undefined }
-        const last = own.length ? all.lastIndexOf(all.filter((x) => !day || x.id === block()).at(-1)!) : all.filter((x) => (x.id ?? 0) < (day ? block() : Infinity)).length - 1
-        all.splice(last + 1, 0, row)
-      } else return
+      const text = area.value.trim().replace(/\s*\n\s*/g, ' '), id = block(), d = depth
+      const old = fix >= 0 ? here()[fix] : undefined
+      if (!text && !old) return
       fix = -1
       area.value = ''
-      await write(day ? all : doc.fixIndent(all.map((x) => ({ ...x, ind: '  '.repeat(x.depth) }))).map((x) => (x.raw ? x : { ...x, depth: x.ind.length / 2 })))
+      await write(() => {
+        const all = items(), mine = (x: Line) => !day || x.id === id
+        const k = old ? all.findIndex((x) => x.id === old.id && x.text === old.text && x.depth === old.depth) : -1
+        if (k >= 0) { if (text) all[k] = { ...all[k], text, depth: d }; else all.splice(k, 1) } else if (text) {
+          const last = all.findLastIndex(mine)
+          all.splice(last >= 0 ? last + 1 : day ? all.filter((x) => (x.id ?? 0) < id).length : all.length, 0, { depth: d, text, id: day ? id : undefined })
+        }
+        return doc.fixIndent(all.map((x) => ({ ...x, ind: doc.INDENT.repeat(x.depth) }))).map((x) => (x.raw ? x : { ...x, depth: x.ind.length / 2 }))
+      })
       paint()
       grow(area)
     }
@@ -230,6 +238,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, label, count), mine,
       h('div', { class: 'bar' }, back, next, h('div', { class: 'field' }, dot, area), h('button', { type: 'button', class: 'send', 'aria-label': t('足す'), onclick: () => void add() }, icon('up'))))
     paint()
+    repaint = paint
     focus = () => { paint(); grow(area); if (!app.phone) area.focus() }
     let x = 0, y = 0
     read.addEventListener('touchstart', (e) => { x = e.touches[0].clientX; y = e.touches[0].clientY }, { passive: true })
@@ -248,18 +257,20 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   const size = new ResizeObserver(status)
   return {
     el,
-    async refresh() {
+    refresh: () => inLine(async () => {
       const now = await app.store.read(name)
-      if (now === raw) return
-      if (ed && !same(ed.get(), items())) await write(ed.get()) // 書きかけと合わせる
-      else raw = now
-      lines = await load()
-      const k = key()
-      list = parts()
-      at = Math.max(0, list.findIndex((x) => x.key === k))
-      if (ed) { if (!same(ed.get(), items())) ed.set(items()) } else focus()
+      if (now === raw || now === null) return
+      if (ed && !same(ed.get(), items())) await writeNow(ed.get()) // 書きかけと合わせる
+      else {
+        const k = key()
+        raw = now
+        lines = stamp.texts(stamp.parse(toLines(now)))
+        list = parts()
+        at = Math.max(0, list.findIndex((x) => x.key === k))
+        if (ed) { if (!same(ed.get(), items())) ed.set(items()) } else repaint()
+      }
       status()
-    },
+    }),
     flush: () => commit(),
     close: () => { size.disconnect(); clearTimeout(timer); ed?.destroy() },
     shown() { size.observe(read); void show().then(focus) },

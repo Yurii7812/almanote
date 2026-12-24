@@ -202,23 +202,28 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
       if (sameWords(text, was ?? fresh())) return
       try {
         const c = await app.store.save(name, was, text)
-        const mine = project(false) // 書いている間に、また打ったかもしれない
-        base = c.after
-        const typed = view.composing || !sameWords(mine, text) && !sameWords(doc_(mine), doc_(text))
-        if (!typed) { if (!sameWords(project(false), c.after)) pullKeep(c.after) } else { dirty = true; later() }
+        const typed = view.composing || doc_(texts(project(false))) !== doc_(texts(text))
+        if (typed) {
+          // 書いている間に、また打った。編集欄は text の続きなので、base は text。
+          // c.after にすると、外で足された（編集欄にまだ無い）行を、次に「消した」と読んでしまう
+          base = text
+          dirty = true
+          later()
+        } else { base = c.after; pullKeep(c.after) }
       } catch (e) { dirty = true; console.error(e); app.toast(t('書けませんでした。もう一度試します')); later() }
     })
     return saving
   }
+  const texts = (raw: string) => stamp.texts(stamp.parse(toLines(raw))).join('\n')
   const doc_ = (x: string) => toLines(x).filter((l) => !doc.isMark(l)).join('\n')
   /** 目次の書きかけの空の行などは、ファイルに無くても消さない */
   const pullKeep = (raw: string) => {
-    const shown = doc_(stamp.texts(stamp.parse(toLines(raw))).join('\n')), mine = doc_(stamp.texts(stamp.parse(toLines(project(false)))).join('\n'))
+    const shown = doc_(texts(raw)), mine = doc_(texts(project(false)))
     if (shown !== mine) { pull(raw); return }
     // 違うのは目印だけ。付いた目印を持たせる
     const list = rows(view.state), next = split(raw).filter((r) => !(r.raw && r.text === '')), kept = list.map((r, i) => i)
       .filter((i) => !(i < list.findIndex((r) => r.text === doc.JOURNAL) && /^[ \t]*- $/.test(list[i].text)))
-    if (kept.length !== next.length) return
+    if (kept.length !== next.length) { pull(raw); return }
     kept.forEach((i, k) => { list[i].above = next[k].above })
     view.dispatch({ effects: setNotes.of(plan(list).notes) })
   }
@@ -231,8 +236,15 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
   return {
     el,
     async refresh() {
-      await saving
-      const now = await app.store.read(name)
+      // 保存が動いていない時にだけ読む。読んでいる間に保存が始まったら、やり直す
+      // （保存中は dirty が下りているので、書きかけが無いように見える）
+      let now: string | null
+      for (;;) {
+        const s = saving
+        await s
+        now = await app.store.read(name)
+        if (s === saving) break
+      }
       if (now === null || now === base) return
       if (dirty) return save() // 書きかけがあれば、合わせてから入る
       base = now
