@@ -5,7 +5,7 @@ import * as J from '../core/journal.ts'
 import * as stamp from '../core/stamp.ts'
 import { filled, toLines, toText } from '../core/text.ts'
 import type { App, Place, View } from './app.ts'
-import { bullets, fromBody, toBody, type Bullets, type Line } from './bullets.ts'
+import { bullets, fromBody, toBody, type Bullets, type Line, type Heads } from './bullets.ts'
 import { grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
 import { choice, iconButton } from './head.ts'
@@ -71,7 +71,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   const pageNow = (ps: number[]) => (read.scrollTop >= max() - 2 ? ps.length - 1 : Math.max(0, ps.filter((x) => x <= read.scrollTop + 4).length - 1))
   const status = () => {
     const ps = pages(), n = pageNow(ps)
-    label.textContent = list[at]?.label ?? ''
+    label.textContent = (list[at]?.label ?? '') + (day && list.length > 1 ? ` / ${list.length}` : '')
     count.textContent = day ? `${n + 1} / ${ps.length}` : `${at + 1} / ${list.length}`
     const end = read.getBoundingClientRect().bottom
     const left = [...read.children].filter((k) => !k.matches('.gap,hr') && k.getBoundingClientRect().bottom > end + 4).length
@@ -152,9 +152,23 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       { key: 'Tab', run: () => { void step(1); return true }, shift: () => { void step(-1); return true } },
       { key: 'Mod-q', run: () => { void finish(); return true } },
     ]
+    // 見出しを押したら、そのブロックへ。箇条書きの上で動いただけ（負の番号）なら、カーソルはそのまま
+    const heads: Heads = {
+      all: () => list.map((x) => +x.key), label: (id) => t('ブロック{0}', id),
+      pick: (n) => void (async () => {
+        const i = list.findIndex((x) => +x.key === Math.abs(n))
+        if (i < 0 || i === at) return ed?.focus()
+        if (n > 0) await commit()
+        // 打ったばかりの行は、まだ番号が無い。動く前に、今のブロックのものにする
+        else { await Promise.resolve(); ed?.set(ed.get()) }
+        at = i
+        await show()
+        if (n > 0) turn(); else ed?.heads()
+      })(),
+    }
     const build = () => {
       ed?.destroy()
-      ed = bullets({ lines: items(), id: day ? block : undefined, label: day ? t('目次') : t('{0}の結論', list[at]?.label ?? ''), change, keys })
+      ed = bullets({ lines: items(), id: day ? block : undefined, heads: day ? heads : undefined, label: day ? t('目次') : t('{0}の結論', list[at]?.label ?? ''), change, keys })
       if (day) fill(right, h('h2', null, t('目次')), ed.el)
       else fill(right, h('h2', null, t('{0}の結論', title.main)), list.map((x, i) => {
         const b = doc.sectionBody(lines, x.key)

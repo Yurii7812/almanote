@@ -1,6 +1,6 @@
 // 箇条書きの編集欄。中の文字は「字下げの空白＋文」で、「- 」は見た目だけ
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
-import { EditorState, Prec, Transaction, type Range } from '@codemirror/state'
+import { EditorState, Prec, StateField, Transaction, type Range } from '@codemirror/state'
 import { Decoration, EditorView, keymap, placeholder, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { DEPTH, INDENT } from '../core/doc.ts'
 import { filled } from '../core/text.ts'
@@ -57,6 +57,18 @@ export function outdent(v: EditorView): boolean {
   return true
 }
 
+/** 目次の、ブロックの見出し。押すとそのブロックへ */
+export interface Heads { all(): number[]; label(id: number): string; pick(id: number): void }
+class Head extends WidgetType {
+  constructor(readonly ids: number[], readonly now: number, readonly o: Heads) { super() }
+  eq(x: Head) { return x.now === this.now && x.ids.join() === this.ids.join() }
+  toDOM() {
+    return h('div', { class: 'heads' }, this.ids.map((id) => h('button', { type: 'button', tabindex: -1, class: 'blockhead', 'aria-current': id === this.now ? 'true' : undefined,
+      onmousedown: (e: Event) => e.preventDefault(), onclick: () => this.o.pick(id) }, this.o.label(id))))
+  }
+  ignoreEvent() { return true }
+}
+
 export interface Bullets {
   el: HTMLElement
   view: EditorView
@@ -65,18 +77,39 @@ export interface Bullets {
   /** 番号 id の所に、書く行を用意してそこへ */
   goto(id: number): void
   focus(): void
+  /** 見出しの「今ここ」を描き直す */
+  heads(): void
   destroy(): void
 }
-export function bullets(o: { lines: Line[]; id?: () => number; label: string; hint?: string; change: () => void; keys?: { key: string; run: () => boolean; shift?: () => boolean }[] }): Bullets {
+export function bullets(o: { lines: Line[]; id?: () => number; heads?: Heads; label: string; hint?: string; change: () => void; keys?: { key: string; run: () => boolean; shift?: () => boolean }[] }): Bullets {
   const toRows = (l: Line[]): Row[] => (l.length ? l : [{ depth: 0, text: '', id: o.id?.() }]).map((x) => ({
     text: x.raw ? x.text : INDENT.repeat(x.depth) + x.text, raw: x.raw, head: x.id === undefined ? undefined : String(x.id), above: [],
   }))
+  /** 行ごとの番号。印の無い行（今打った行）は、今のブロック */
+  const ids = (s: EditorState): number[] => rows(s).map((r) => (r.head !== undefined ? +r.head : o.id?.() ?? 0))
+  const headings = (s: EditorState): DecorationSet => {
+    const H = o.heads!, all = H.all(), now = o.id?.() ?? 0, out: Range<Decoration>[] = []
+    let done = 0
+    ids(s).forEach((id, i) => {
+      const to = all.indexOf(id) + 1
+      if (to <= done) return
+      out.push(Decoration.widget({ widget: new Head(all.slice(done, to), now, H), side: -2, block: true }).range(s.doc.line(i + 1).from))
+      done = to
+    })
+    if (done < all.length) out.push(Decoration.widget({ widget: new Head(all.slice(done), now, H), side: 2, block: true }).range(s.doc.length))
+    return Decoration.set(out, true)
+  }
+  const headField = StateField.define<DecorationSet>({
+    create: headings,
+    update: (d, tr) => (tr.docChanged || tr.effects.length ? headings(tr.state) : d),
+    provide: (f) => EditorView.decorations.from(f),
+  })
   const first = plan(toRows(o.lines))
   const view = new EditorView({
     state: EditorState.create({
       doc: first.text,
       extensions: [
-        annotations, history(), look, EditorView.lineWrapping,
+        annotations, history(), look, o.heads ? headField : [], EditorView.lineWrapping,
         o.hint ? placeholder(o.hint) : [],
         EditorView.contentAttributes.of({ 'aria-label': o.label, spellcheck: 'false' }),
         Prec.high(keymap.of([
@@ -94,6 +127,12 @@ export function bullets(o: { lines: Line[]; id?: () => number; label: string; hi
         EditorView.inputHandler.of((v, _f, _t, text) => (text === ' ' || text === '　') && indent(v)),
         // 貼った箇条書きは、印を外して段だけにする
         EditorView.clipboardInputFilter.of((t) => t.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/^([ \t　]*)(?:[-*+•・] ?)/, (_, i: string) => i.replace(/[\t　]/g, '  '))).join('\n')),
+        // 別のブロックの箇条書きへ動いたら、左もそのブロックにする
+        EditorView.updateListener.of((u) => {
+          if (!o.heads || !u.selectionSet || u.docChanged || !u.transactions.some((x) => x.isUserEvent('select'))) return
+          const id = ids(u.state)[u.state.doc.lineAt(u.state.selection.main.head).number - 1]
+          if (id && id !== o.id?.() && o.heads.all().includes(id)) o.heads.pick(-id)
+        }),
         EditorView.updateListener.of((u) => { if (u.docChanged && !u.transactions.some((x) => x.annotation(Transaction.remote))) o.change() }),
       ],
     }),
@@ -128,6 +167,7 @@ export function bullets(o: { lines: Line[]; id?: () => number; label: string; hi
       view.dispatch({ selection: { anchor: view.state.doc.line(at + 1).to }, scrollIntoView: true })
     },
     focus: () => view.focus(),
+    heads: () => view.dispatch({ effects: setNotes.of(view.state.field(notes)) }),
     destroy: () => view.destroy(),
   }
 }

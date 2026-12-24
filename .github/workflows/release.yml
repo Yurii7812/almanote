@@ -1,0 +1,92 @@
+name: release
+# v* のタグを push すると、3つの OS で組み立て、install-app で本当に入れて起動し、全部通ったら Releases に置く
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ''
+      - name: 配る形にそろえる
+        shell: bash
+        run: |
+          mkdir out && cp release/almanote-app-*.{tar.gz,zip} out/ 2>/dev/null || true
+          cd out && ls -l && test -n "$(ls)"
+          node -p "require('../package.json').version" > VERSION
+          node -e "const f=require('fs'),c=require('crypto');f.writeFileSync('SHA256SUMS',f.readdirSync('.').filter(x=>/^almanote-app-/.test(x)).map(x=>c.createHash('sha256').update(f.readFileSync(x)).digest('hex')+'  '+x+'\n').join(''))"
+      - name: 入れて起動する（Linux・Mac）
+        if: runner.os != 'Windows'
+        run: |
+          (cd out && python3 -m http.server 8765 >/dev/null 2>&1 &) ; sleep 2
+          export HOME="$RUNNER_TEMP/home" ALMANOTE_APP_URL=http://127.0.0.1:8765 ALMANOTE_SMOKE=1
+          mkdir -p "$HOME"
+          sh install-app.sh && sh install-app.sh
+          x=; [ "$RUNNER_OS" = Linux ] && x='xvfb-run -a'
+          $x "$HOME/.local/bin/almanote-app" | tee smoke.txt
+          grep 'smoke ok' smoke.txt
+          # アプリの中からの更新：消しておいたファイルが、入れ替えで戻る
+          cp install-app.sh out/
+          icon=$(find "$HOME" -name icon.png -path '*esources*' | head -1); rm "$icon"
+          node -e "import('./desktop/update.ts').then(async (u) => { console.log('newer', await u.check('0.0.1')); await u.install(); process.exit(0) })"
+          sleep 15; test -f "$icon"
+      - name: 入れて起動する（Windows）
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $s = Start-Process python -ArgumentList '-m','http.server','8765' -WorkingDirectory out -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $env:ALMANOTE_APP_URL = 'http://127.0.0.1:8765'
+          Get-Content -Raw -Encoding UTF8 install-app.ps1 | iex
+          Get-Content -Raw -Encoding UTF8 install-app.ps1 | iex
+          $env:ALMANOTE_SMOKE = '1'
+          $p = Start-Process "$env:LOCALAPPDATA\almanote-app-data\app\almanote-app.exe" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "smoke $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'almanote (GUI).lnk'))) { throw 'no shortcut' }
+          Copy-Item install-app.ps1 out/
+          $icon = "$env:LOCALAPPDATA\almanote-app-data\app\resources\icon.png"
+          Remove-Item $icon
+          node -e "import('./desktop/update.ts').then(async (u) => { console.log('newer', await u.check('0.0.1')); await u.install(); process.exit(0) })"
+          if ($LASTEXITCODE -ne 0) { throw 'update' }
+          Start-Sleep 25
+          if (-not (Test-Path $icon)) { throw 'not updated' }
+          Stop-Process $s.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ matrix.os }}
+          path: out/almanote-app-*
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "タグと package.json の版が違います"; exit 1; }
+          cd out && printf '%s\n' "$v" > VERSION && sha256sum almanote-app-* > SHA256SUMS && cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --title "almanote $v" --notes "入れ方は README を見てください。" ./*

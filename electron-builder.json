@@ -1,0 +1,67 @@
+{
+  "appId": "io.github.yurii7812.almanote",
+  "productName": "almanote",
+  "files": [
+    "dist/**",
+    "package.json",
+    "!node_modules",
+    "!dist/*.map"
+  ],
+  "directories": {
+    "output": "release",
+    "buildResources": "assets"
+  },
+  "icon": "assets/almanote-icon.png",
+  "artifactName": "almanote-app-${os}-${arch}.${ext}",
+  "electronLanguages": [
+    "ja",
+    "en-US",
+    "en",
+    "ru"
+  ],
+  "linux": {
+    "target": [
+      {
+        "target": "tar.gz",
+        "arch": [
+          "x64",
+          "arm64"
+        ]
+      }
+    ],
+    "executableName": "almanote-app",
+    "category": "Office"
+  },
+  "mac": {
+    "target": [
+      {
+        "target": "zip",
+        "arch": [
+          "arm64",
+          "x64"
+        ]
+      }
+    ],
+    "identity": "-",
+    "hardenedRuntime": false,
+    "category": "public.app-category.productivity"
+  },
+  "win": {
+    "target": [
+      {
+        "target": "zip",
+        "arch": [
+          "x64",
+          "arm64"
+        ]
+      }
+    ],
+    "executableName": "almanote-app"
+  },
+  "extraResources": [
+    {
+      "from": "assets/almanote-icon.png",
+      "to": "icon.png"
+    }
+  ]
+}

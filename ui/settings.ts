@@ -40,10 +40,31 @@ export async function settingsView(app: App): Promise<View> {
   const manuals = [h2(t('マニュアル（AIが読む決まり）')),
     act(t('目次のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'toc' })),
     act(t('書き方のマニュアル'), t('開く'), () => void app.go({ v: 'manual', m: 'writing' }))]
+  // 新しい版：確かめる → あれば、入れて開き直す
+  const now = await app.host.version?.()
+  const update = h('button', { type: 'button', class: app.phone ? 'val' : 'btn', 'aria-label': t('新しい版') }, t('確かめる'))
+  update.addEventListener('click', async () => {
+    update.disabled = true
+    update.textContent = t('確かめています…')
+    try {
+      const v = await app.host.newVersion!()
+      if (!v) { update.textContent = t('今のが最新です'); return }
+      update.textContent = t('{0} を入れる', v)
+      update.disabled = false
+      update.addEventListener('click', async (e) => {
+        e.stopImmediatePropagation()
+        update.disabled = true
+        update.textContent = t('入れています…')
+        try { await app.flush(); await app.host.update!() } catch (x) { fail(x) }
+      }, { capture: true, once: true })
+    } catch (x) { fail(x) }
+  })
+  const fail = (x: unknown) => { console.warn(x); update.textContent = t('確かめる'); update.disabled = false; app.toast(t('新しい版を取ってこられませんでした')) }
+  const about = now ? [h2(t('使い方')), row(`${t('新しい版')}（${t('今は {0}', now)}）`, update)] : []
   const leave = () => void app.leave()
   const el = h('div', { class: 'screen settings' },
     app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('設定')))
       : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
-    h('main', { class: 'scroll' }, h('div', { class: 'cols' }, ...(app.phone ? [h('div', null, looks, manuals, shape, where)] : [h('div', null, looks, shape), h('div', null, where, manuals)]))))
+    h('main', { class: 'scroll' }, h('div', { class: 'cols' }, ...(app.phone ? [h('div', null, looks, manuals, shape, where, about)] : [h('div', null, looks, shape), h('div', null, where, manuals, about)]))))
   return { el, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
 }

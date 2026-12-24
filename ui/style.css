@@ -123,6 +123,9 @@ img { max-width: 100%; max-height: 60vh; border-radius: 8px; display: block; cur
 .read { flex: 1; min-height: 0; overflow-y: auto; font-size: 1.0625rem; line-height: 1.9; scrollbar-width: none; position: relative } .read::-webkit-scrollbar { display: none }
 .read h3 { font-size: 1.0625rem; margin-top: 1rem } .read h3:first-child { margin-top: 0 }
 .more { flex: none; min-height: 1.6rem; font-size: .8125rem; color: var(--sub); text-align: center }
+.sum .left .status span:first-child { color: var(--rule); font-weight: 700 }
+.blockhead { display: block; width: 100%; text-align: left; font-size: .8125rem; color: var(--sub); min-height: 28px; padding: 6px 0 2px; border-radius: 4px } .blockhead:hover { color: var(--fg) }
+.blockhead[aria-current] { color: var(--rule); font-weight: 700 }
 .write h2 { font-size: .875rem; color: var(--sub); margin-bottom: 12px } .write h3 { font-size: 1.0625rem; margin-top: 16px }
 .write .part { font-size: 1.0625rem } .write .part:not(.now) { cursor: pointer }
 .foot { flex: none; border-top: 1px solid var(--line); padding: 12px 24px; display: flex; align-items: center; gap: 12px } .foot .btn { min-height: 44px; font-size: .94rem }

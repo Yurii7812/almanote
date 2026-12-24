@@ -44,6 +44,10 @@ export interface Host extends Files {
   place(): Promise<string>
   choosePlace(): Promise<boolean>
   openBackup(): Promise<void>
+  /** 今の版、もっと新しい版、入れて開き直す */
+  version?(): Promise<string>
+  newVersion?(): Promise<string | null>
+  update?(): Promise<void>
   /** スマホだけ：端末が暗いか、変わった時、上下の帯の色 */
   dark?(): boolean
   onDark?(f: () => void): void

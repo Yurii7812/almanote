@@ -6,6 +6,7 @@ import { promises as fs } from 'node:fs'
 import type { Manual, Settings } from '../core/host.ts'
 import { Config } from './config.ts'
 import { Vault } from './files.ts'
+import * as update from './update.ts'
 
 app.setName('almanote-app')
 if (process.env.ALMANOTE_APP_CONFIG) app.setPath('userData', process.env.ALMANOTE_APP_CONFIG)
@@ -56,6 +57,9 @@ const host = {
     return true
   },
   openBackup: async () => { const d = join(config.dir, 'backup'); await fs.mkdir(d, { recursive: true }); await shell.openPath(d) },
+  version: () => app.getVersion(),
+  newVersion: () => update.check(app.getVersion()),
+  update: async () => { await update.install(); setTimeout(() => win?.close(), 50) },
 }
 
 if (!app.requestSingleInstanceLock()) app.quit()
@@ -98,5 +102,11 @@ else {
     ipcMain.on('closed', () => { done = true; win?.close() })
     win.on('closed', () => { win = undefined })
     await win.loadFile(join(import.meta.dirname, 'index.html'))
+    // 配る前の確かめ：画面が出たら終わる
+    if (process.env.ALMANOTE_SMOKE) {
+      const ok = await win.webContents.executeJavaScript("new Promise((f) => { let n = 0; const t = setInterval(() => { if (document.querySelector('.composer') || ++n > 100) { clearInterval(t); f(n <= 100) } }, 100) })")
+      process.stdout.write(ok ? `smoke ok ${app.getVersion()}\n` : 'smoke ng\n')
+      app.exit(ok ? 0 : 1)
+    }
   })
 }
