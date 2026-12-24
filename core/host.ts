@@ -10,11 +10,15 @@ export interface Settings {
   vim: boolean
   lines: number
   wrap: boolean
+  /** チャットで、前の日も続けて見せるか */
+  before: boolean
+  /** Ctrl＋矢印で、上下の階層・前後の日付へ動く */
+  arrows: boolean
   left: number // まとめる画面（左右）の、左の幅
   ai: string // 目次を頼む AI
 }
 export const DEFAULTS: Settings = {
-  lang: 'ja', size: 'medium', theme: 'system', time: true, write: 'chat', sum: 'side', vim: false, lines: 30, wrap: true, left: 0.5, ai: '',
+  lang: 'ja', size: 'medium', theme: 'system', time: true, write: 'chat', sum: 'side', vim: false, lines: 30, wrap: true, before: true, arrows: true, left: 0.5, ai: '',
 }
 export type Manual = 'toc' | 'writing'
 /** PC と合わせているスマホ */

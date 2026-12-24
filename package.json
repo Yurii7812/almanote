@@ -1,7 +1,7 @@
 {
   "name": "almanote-app",
   "productName": "almanote",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "日 → 週 → 月 → 年と縮めていくジャーナル",
   "private": true,
   "type": "module",

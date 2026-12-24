@@ -1,5 +1,5 @@
 // 日を1枚のまま書き換える形。見えない印（時刻・目印・目次の番号）は、文字とは別に持つ
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { EditorSelection, EditorState, Prec, Transaction, type Range } from '@codemirror/state'
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { Vim, vim } from '@replit/codemirror-vim'
@@ -8,12 +8,14 @@ import * as doc from '../core/doc.ts'
 import { mergeFile } from '../core/merge.ts'
 import * as stamp from '../core/stamp.ts'
 import { filled, toLines, toText } from '../core/text.ts'
+import { wrap } from '../core/wrap.ts'
 import { annotations, plan, rows, setNotes, type Row } from './annot.ts'
 import type { App, View } from './app.ts'
 import { Dot } from './bullets.ts'
 import { filesOf } from './composer.ts'
 import { h } from './dom.ts'
 import { t } from './lang.ts'
+import { quick } from './quick.ts'
 
 class Picture extends WidgetType {
   constructor(readonly src: string) { super() }
@@ -53,7 +55,7 @@ function fromRows(list: Row[]): string[] {
   return out
 }
 
-export async function page(app: App, name: string, at: { id?: string; at?: number }): Promise<View> {
+export async function page(app: App, name: string, at: { id?: string; at?: number; spot?: unknown }): Promise<View> {
   let base = await app.store.read(name)
   const gone: stamp.Gone = new Map()
   let yaml: string[] = []
@@ -102,6 +104,19 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
     update(u: ViewUpdate) { if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged) this.decorations = deco(u.view) }
   }, { decorations: (p) => p.decorations })
 
+  /** ジャーナルに長い文（音声入力など）を貼ったら、読みやすい所で改行する。1回戻すと、元の1行になる */
+  const spoken = (text: string): boolean => {
+    const { from, to } = view.state.selection.main, l = view.state.doc.lineAt(from)
+    const j = view.state.doc.toString().indexOf(`${doc.JOURNAL}\n`)
+    if (!app.settings.wrap || j < 0 || from <= j + doc.JOURNAL.length || /^[ \t]*(?:[-*+>#|]|\d+[.)] )/.test(l.text)) return false
+    const old = text.replace(/\r\n?/g, '\n'), next = wrap(old)
+    if (next === old) return false
+    const put = (a: number, b: number, insert: string) => view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, scrollIntoView: true, userEvent: 'input.paste', annotations: isolateHistory.of('full') })
+    put(from, to, old)
+    put(from, from + old.length, next)
+    return true
+  }
+
   const useVim = app.settings.vim
   const inToc = (s: EditorState, pos: number) => { const x = s.doc.toString(); const a = x.indexOf(`${doc.TOC}\n`), b = x.indexOf(`${doc.JOURNAL}`); return a >= 0 && pos > a && pos < b }
   const view = new EditorView({
@@ -145,7 +160,7 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
           },
           paste(e) {
             const files = [...(e.clipboardData?.files ?? [])]
-            if (!files.length || e.clipboardData?.types.includes('text/plain')) return false
+            if (!files.length || e.clipboardData?.types.includes('text/plain')) return spoken(e.clipboardData?.getData('text/plain') ?? '')
             e.preventDefault()
             void filesOf(files).then(put)
             return true
@@ -175,9 +190,8 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
   }
 
   /** 今の編集欄を、ファイルの形に。前から時刻のある行は、そのまま */
-  const project = (mark: boolean): string => {
-    let l = [...yaml, ...fromRows(rows(view.state))]
-    if (mark) l = doc.ensureMarks(l, app.settings.lines)
+  const project = (): string => {
+    const l = [...yaml, ...fromRows(rows(view.state))]
     return toText(stamp.join(stamp.update(base === null ? stamp.parse(toLines(fresh())) : stamp.parse(toLines(base)), l, dates.stampNow(), gone)))
   }
   const sameWords = (a: string, b: string) => { const p = (x: string) => stamp.texts(stamp.parse(toLines(x))).join('\n'); return p(a) === p(b) }
@@ -198,11 +212,11 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
     saving = saving.then(async () => {
       if (!dirty) return
       dirty = false
-      const was = base, text = project(true)
+      const was = base, text = project()
       if (sameWords(text, was ?? fresh())) return
       try {
         const c = await app.store.save(name, was, text)
-        const typed = view.composing || doc_(texts(project(false))) !== doc_(texts(text))
+        const typed = view.composing || doc_(texts(project())) !== doc_(texts(text))
         if (typed) {
           // 書いている間に、また打った。編集欄は text の続きなので、base は text。
           // c.after にすると、外で足された（編集欄にまだ無い）行を、次に「消した」と読んでしまう
@@ -218,7 +232,7 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
   const doc_ = (x: string) => toLines(x).filter((l) => !doc.isMark(l)).join('\n')
   /** 目次の書きかけの空の行などは、ファイルに無くても消さない */
   const pullKeep = (raw: string) => {
-    const shown = doc_(texts(raw)), mine = doc_(texts(project(false)))
+    const shown = doc_(texts(raw)), mine = doc_(texts(project()))
     if (shown !== mine) { pull(raw); return }
     // 違うのは目印だけ。付いた目印を持たせる
     const list = rows(view.state), next = split(raw).filter((r) => !(r.raw && r.text === '')), kept = list.map((r, i) => i)
@@ -233,8 +247,25 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
   const hints: [string, string][] = [['gj', t('今日')], ['gm', t('まとめる')], ['gu', t('上')], ['gh/gl', t('前後')], ['gi', 'index'], ['gs', t('検索')], ['gb', t('リンク')], ['gH', t('設定')]]
   const el = h('div', { class: 'pagewrap' }, h('main', { class: 'scroll page' }, view.dom),
     useVim && h('footer', { class: 'keys' }, h('span', { class: 'grow' }, name), hints.map(([k, l]) => h('span', null, h('kbd', null, k), ` ${l}`))))
+  const last = () => view.state.doc.length
   return {
     el,
+    input: {
+      focus: () => view.focus(), focused: () => view.hasFocus,
+      // 前の日を見ていたら、書いている日へ
+      atEnd: () => name === app.writing && !view.state.sliceDoc(view.state.selection.main.head).trim(),
+      end: async () => {
+        if (name !== app.writing) return app.go({ v: 'day', name: app.writing })
+        view.dispatch({ selection: { anchor: last() }, effects: EditorView.scrollIntoView(last(), { y: 'end' }) })
+      },
+      rule: () => {
+        // Neovim 版と同じ：一番下に区切りを入れて、その下から続ける
+        const x = view.state.doc.toString(), words = x.trimEnd()
+        if (name !== app.writing || words.endsWith(doc.JOURNAL)) return
+        view.dispatch({ changes: { from: words.length, to: last(), insert: /(^|\n)---$/.test(words) ? '\n\n' : '\n\n---\n\n' }, userEvent: 'input' })
+        view.dispatch({ selection: { anchor: last() }, scrollIntoView: true })
+      },
+    },
     async refresh() {
       // 保存が動いていない時にだけ読む。読んでいる間に保存が始まったら、やり直す
       // （保存中は dirty が下りているので、書きかけが無いように見える）
@@ -250,6 +281,7 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
       base = now
       pullKeep(now)
     },
+    spot: () => ({ pos: view.state.selection.main.head, top: el.firstElementChild!.scrollTop }),
     flush: async () => { if (dirty) await save(); await saving },
     close: () => { clearTimeout(timer); stop(); view.destroy() },
     shown() {
@@ -273,8 +305,10 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
         const n = i - yaml.length - l.slice(yaml.length, i).filter(doc.isMark).length
         if (i >= 0) pos = view.state.doc.line(Math.max(1, Math.min(n + 1, view.state.doc.lines))).from
       }
-      view.dispatch({ selection: EditorSelection.cursor(pos), effects: EditorView.scrollIntoView(pos, { y: at.id || at.at !== undefined ? 'center' : 'end' }) })
+      view.dispatch({ selection: EditorSelection.cursor(pos), effects: EditorView.scrollIntoView(pos, { y: at.id && !at.id.startsWith('r') ? 'start' : at.id || at.at !== undefined ? 'center' : 'end' }) })
       view.focus()
+      const s = at.spot as { pos: number; top: number } | undefined
+      if (s) { view.dispatch({ selection: { anchor: Math.min(s.pos, view.state.doc.length) } }); requestAnimationFrame(() => { el.firstElementChild!.scrollTop = s.top }) }
     },
   }
 }
@@ -298,6 +332,7 @@ function vimKeys(app: App, name: string, view: EditorView): () => void {
     on('gi', (x) => x.app.go({ v: 'upper', name: dates.INDEX }))
     on('gs', (x) => x.app.go({ v: 'search' }))
     on('gH', (x) => x.app.go({ v: 'settings' }))
+    on('gT', (x) => quick(x.app))
     const step = async (x: NonNullable<typeof vimApp>, d: 1 | -1) => {
       const all = (await x.app.store.names()).filter((n) => dates.kind(n) === 'day')
       const n = d < 0 ? all.find((y) => y < x.name) : all.filter((y) => y > x.name).at(-1)

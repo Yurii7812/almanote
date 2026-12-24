@@ -8,7 +8,7 @@ import { ADB, body, DIR, file, kill, open, PKG, say, SERIAL, sh, snap, today, un
 test.afterAll(unhook)
 
 const usb = { ALMANOTE_ADB: ADB, ALMANOTE_SERIAL: SERIAL }
-const settings = (p: Page) => p.getByRole('button', { name: '設定', exact: true }).click()
+const settings = async (p: Page) => { await p.getByRole('button', { name: '設定', exact: true }).click(); await p.getByRole('button', { name: 'すべての設定' }).click() }
 test('QR でつなぐ → 両方の言葉が入る → 書くと届く → 窓なし・USB でも合う', async () => {
   wipe()
   sh(`pm grant ${PKG} android.permission.CAMERA`)

@@ -1,5 +1,6 @@
 import * as dates from '../core/dates.ts'
 import * as doc from '../core/doc.ts'
+import * as J from '../core/journal.ts'
 import { searchFile, terms, type Hit } from '../core/search.ts'
 import * as stamp from '../core/stamp.ts'
 import { toLines } from '../core/text.ts'
@@ -12,13 +13,13 @@ import { body, hit } from './render.ts'
 
 const MAX = 300
 export async function searchView(app: App): Promise<View> {
-  const S = app.search
+  const S = app.search, linking = app.linking
   const files = new Map<string, string[]>()
   let order: string[] = []
   const load = async () => {
     order = await app.store.names()
     files.clear()
-    await Promise.all(order.map(async (n) => { const r = await app.store.read(n); if (r !== null) files.set(n, toLines(r)) }))
+    await Promise.all(order.map(async (n) => { const r = await app.store.read(n); if (r !== null) files.set(n, linking && dates.kind(n) === 'day' ? stamp.join(J.marked(stamp.parse(toLines(r)), app.settings.lines)) : toLines(r)) }))
     // 新しい順。週や月は、その終わりの日の所に並べる
     order = order.filter((n) => files.has(n)).sort((a, b) => dates.lastDay(b).localeCompare(dates.lastDay(a)) || a.length - b.length)
   }
@@ -27,16 +28,17 @@ export async function searchView(app: App): Promise<View> {
   input.value = S.q
   const count = h('p', { class: 'count', role: 'status' }), list = h('div', { class: 'hits' }), side = h('section', { class: 'context', 'aria-label': t('前後の文') })
   const tabs = h('nav', { class: 'tabs' })
-  const linking = app.linking
   const when = (x: Hit) => {
     const n = shown(x.name)
     if (dates.kind(x.name) !== 'day') return `${n.main}${t('（まとめ）')}`
     if (x.sum) return `${dayName(x.name, false)}${t('（まとめ）')}`
     return `${dayName(x.name, false)}${x.time ? ` ${+x.time.slice(11, 13)}:${x.time.slice(14, 16)}` : ''}`
   }
-  const open = (x: Hit) => {
+  const open = async (x: Hit) => {
     if (linking) {
-      if (x.block !== undefined) { linking.text = `[${x.name}(${x.block})](${x.name}.md#${x.block})`; app.linking = linking; void app.back() }
+      if (x.block !== undefined) {
+        await app.store.editDay(x.name, (e) => { const l = J.marked(e, app.settings.lines, x.block); return l.length === e.length ? e : l }); // 目印は、リンクする所までしか付けない
+        linking.text = `[${x.name}(${x.block})](${x.name}.md#${x.block})`; app.linking = linking; void app.back() }
       return
     }
     S.top = list.scrollTop
@@ -57,7 +59,7 @@ export async function searchView(app: App): Promise<View> {
     const text = body(l.slice(from, to), app.links, from, words())
     fill(side, h('div', { class: 'ctxhead' }, h('span', { class: 'grow' }, `${x.name}${x.block !== undefined ? `(${x.block})` : ''}`),
       !linking && h('button', { type: 'button', class: 'btn', onclick: () => answer(x) }, t('返事を書く')),
-      h('button', { type: 'button', class: 'btn', onclick: () => open(x) }, linking ? t('リンクを入れる') : dates.kind(x.name) === 'day' ? t('この日を開く') : t('開く'))), h('div', { class: 'ctx' }, text))
+      h('button', { type: 'button', class: 'btn', onclick: () => void open(x) }, linking ? t('リンクを入れる') : dates.kind(x.name) === 'day' ? t('この日を開く') : t('開く'))), h('div', { class: 'ctx' }, text))
     side.querySelector(`[data-i="${x.at}"]`)?.scrollIntoView({ block: 'center' })
     list.children[i]?.scrollIntoView({ block: 'nearest' })
   }
@@ -70,7 +72,7 @@ export async function searchView(app: App): Promise<View> {
       if (hits.length < MAX) hits.push(...r.slice(0, MAX - hits.length))
     }
     count.textContent = !w.length ? '' : total ? t('{0}件。新しい順', total) : t('見つかりませんでした')
-    fill(list, hits.map((x, i) => h('div', { class: 'hit', onclick: () => (app.phone ? open(x) : pick(i)), ondblclick: () => open(x) },
+    fill(list, hits.map((x, i) => h('div', { class: 'hit', onclick: () => (app.phone ? void open(x) : pick(i)), ondblclick: () => void open(x) },
       h('div', { class: 'grow' }, h('small', null, when(x)), h('div', null, hit(x.text, w))),
       app.phone && h('button', { type: 'button', class: 'ic', 'aria-label': t('返事'), onclick: (e: Event) => { e.stopPropagation(); answer(x) } }, icon('reply')))))
     pick(Math.min(S.pick, Math.max(0, hits.length - 1)))
@@ -82,7 +84,7 @@ export async function searchView(app: App): Promise<View> {
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(Math.max(0, Math.min(hits.length - 1, S.pick + (e.key === 'ArrowDown' ? 1 : -1)))) }
-    if (e.key === 'Enter' && hits[S.pick]) { e.preventDefault(); if (app.phone) input.blur(); else open(hits[S.pick]) }
+    if (e.key === 'Enter' && hits[S.pick]) { e.preventDefault(); if (app.phone) input.blur(); else void open(hits[S.pick]) }
   })
   await load()
   const leave = () => { app.linking = linking && { name: linking.name, pos: linking.pos }; void app.leave() }

@@ -100,7 +100,7 @@ export function ensureHead(lines: string[], name: string, created: string): stri
 }
 
 /** ジャーナルに、size 行ごとの目印を入れる。一度入れた目印は動かさず、最後の目印より後ろにだけ足す */
-export function ensureMarks(lines: string[], size = BLOCK): string[] {
+export function ensureMarks(lines: string[], size = BLOCK, upto = Infinity): string[] {
   let out = [...lines]
   let d = parse(out)
   if (d.journal === undefined) {
@@ -129,7 +129,7 @@ export function ensureMarks(lines: string[], size = BLOCK): string[] {
     at.push(pos)
     pos += size
   }
-  for (let i = at.length - 1; i >= 0; i--) out.splice(at[i], 0, `<a id="${max + i + 1}"></a>`)
+  for (let i = at.length - 1; i >= 0; i--) if (max + i + 1 <= upto) out.splice(at[i], 0, `<a id="${max + i + 1}"></a>`)
   return out
 }
 
@@ -142,6 +142,33 @@ export function blocks(lines: string[]): { id: number; from: number; to: number 
     while (to > from + 1 && !filled(lines[to - 1])) to--
     return { id: m.id, from, to }
   })
+}
+
+/** ジャーナルの、目印を除いた行の番号（ファイルの行）。目印が増えても、並びは変わらない */
+export function journalRows(lines: string[]): number[] {
+  const { journal } = parse(lines), out: number[] = []
+  if (journal !== undefined) for (let i = journal + 1; i < lines.length; i++) if (!isMark(lines[i])) out.push(i)
+  return out
+}
+/** at（journalRows の何番目か。小さい順）の行の上に、続きの番号の目印を付ける。upto があれば、その番号まで */
+export function markAt(lines: string[], at: number[], upto = Infinity): string[] {
+  const d = parse(lines), rows = journalRows(lines), out = [...lines]
+  const max = Math.max(0, ...d.items.map((x) => x.id), ...d.marks.map((x) => x.id))
+  for (let i = at.length - 1; i >= 0; i--) if (max + i + 1 <= upto && rows[at[i]] !== undefined) out.splice(rows[at[i]], 0, `<a id="${max + i + 1}"></a>`)
+  return out
+}
+/** row から始まる画面に目印を付けるなら、どの行の上か（無ければ -1）。空行は飛ばす。
+ * 「---」のすぐ上と、サムネイルとタイトルの間には置けないので、少し上（無理なら下）にする */
+export function place(lines: string[], row: number, from: number): number {
+  while (row < lines.length && !filled(lines[row])) row++
+  const bad = (r: number) => /^[ \t]*[-=]+[ \t]*$/.test(lines[r]) || (r > 0 && isThumb(lines[r - 1]))
+  if (row >= lines.length) return -1
+  if (!bad(row)) return row
+  let up = row
+  while (up > from && bad(up)) up--
+  if (up > from) return up
+  while (row < lines.length && bad(row)) row++
+  return row < lines.length ? row : -1
 }
 
 /** 書かなかった行を片付ける。目次が空なら見出しごと消す */

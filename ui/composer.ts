@@ -17,7 +17,7 @@ export async function filesOf(l: FileList | File[] | null | undefined): Promise<
 }
 
 /** 「今日に書く」。どの画面にあっても、今日の一番下に入る */
-export function composer(app: App): { el: HTMLElement; focus(): void } {
+export function composer(app: App): { el: HTMLElement; focus(): void; focused(): boolean } {
   const area = h('textarea', { rows: 1, placeholder: t('今日に書く'), 'aria-label': t('今日に書く') })
   area.value = app.state.draft ?? ''
   const reply = h('div', { class: 'reply' })
@@ -59,14 +59,10 @@ export function composer(app: App): { el: HTMLElement; focus(): void } {
   app.onReply = () => { showReply(); if (app.reply) area.focus() }
   showReply()
   const el = h('form', { class: 'composer', onsubmit: (e: Event) => { e.preventDefault(); void send() } },
-    h('div', { class: 'inner' }, reply, h('div', { class: 'bar' }, app.phone
-      ? [
-        h('button', { type: 'button', class: 'ic', 'aria-label': t('付ける'), onclick: () => pick.click() }, icon('clip')),
-        h('button', { type: 'button', class: 'ic', 'aria-label': t('区切り'), onclick: () => void app.rule() }, icon('rule')),
-      ] : [
-        h('button', { type: 'button', class: 'btn tall', onclick: () => void app.rule() }, t('区切り')),
-        h('button', { type: 'button', class: 'btn tall', onclick: () => pick.click() }, t('付ける')),
-      ], area, app.phone && h('button', { type: 'submit', class: 'send', 'aria-label': t('送る') }, icon('up')), pick)))
+    h('div', { class: 'inner' }, reply, h('div', { class: 'bar' },
+      h('button', { type: 'button', class: 'ic', 'aria-label': t('付ける'), title: t('付ける'), onclick: () => pick.click() }, icon('clip')),
+      h('button', { type: 'button', class: 'ic', 'aria-label': t('区切り'), title: t('区切り'), onclick: () => void app.rule() }, icon('rule')),
+      area, app.phone && h('button', { type: 'submit', class: 'send', 'aria-label': t('送る') }, icon('up')), pick)))
   requestAnimationFrame(() => grow(area))
-  return { el, focus: () => area.focus() }
+  return { el, focus: () => area.focus(), focused: () => document.activeElement === area }
 }

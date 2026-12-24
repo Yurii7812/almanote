@@ -14,9 +14,9 @@ test('1日分を書く → まとめる → 週へ上がる → 週をまとめ�
   await expect(page.locator('.bubble')).toHaveCount(1)
   await box.fill('まあ荷物になるくらいなら、\n濡れてもいいか。'); await box.press('Enter')
   await expect(box).toHaveValue('')
-  await page.getByRole('button', { name: '区切り' }).click()
+  await page.getByRole('button', { name: '区切り', exact: true }).click()
   await expect(page.locator('.flow hr')).toHaveCount(1)
-  await page.getByRole('button', { name: '区切り' }).click()
+  await page.getByRole('button', { name: '区切り', exact: true }).click()
   await box.fill('そういえば、りんごが安かった。'); await box.press('Enter')
   await expect(page.locator('.bubble')).toHaveCount(3)
   await expect(page.locator('.flow hr')).toHaveCount(1)
@@ -65,7 +65,7 @@ test('1日分を書く → まとめる → 週へ上がる → 週をまとめ�
 
 test('返事・検索・消す・戻す・直す・長い行の改行', async () => {
   const past = ago(12)
-  const r = await start({ size: [1280, 800], seed: (v) => day(v, past, '牛乳も切れてたので、\n帰りに寄った。\n\nりんごが高かった。\n1個で200円もする。\n\n来週まで待つ。', [[1, 'りんごは高い']]) })
+  const r = await start({ size: [1280, 560], seed: (v) => day(v, past, '牛乳も切れてたので、\n帰りに寄った。\n\nりんごが高かった。\n1個で200円もする。\n\n来週まで待つ。', [[1, 'りんごは高い']]) })
   const { page } = r
   await page.getByRole('button', { name: '検索' }).click()
   await page.getByRole('searchbox').fill('りんご')
@@ -115,7 +115,8 @@ test('返事・検索・消す・戻す・直す・長い行の改行', async ()
 test('打ちかけ・設定は、閉じても残る。外で書かれたらすぐ出る', async () => {
   let r = await start({ size: [1280, 800] })
   await r.page.getByRole('textbox', { name: '今日に書く' }).fill('打ちかけの')
-  await r.page.getByRole('button', { name: '設定' }).click()
+  await r.page.getByRole('button', { name: '設定', exact: true }).click()
+  await r.page.getByRole('button', { name: 'すべての設定' }).click()
   await r.page.getByRole('button', { name: '暗い' }).click()
   if (shot) await r.page.screenshot({ path: `${shot}/settings-dark.png` })
   // ×ボタンと同じ閉じ方

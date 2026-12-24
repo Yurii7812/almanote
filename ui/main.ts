@@ -14,6 +14,8 @@ declare global { interface Window { host: Host & { onClose?(f: () => Promise<voi
 
 const app = new App(window.host, document.getElementById('app')!, { day: dayView, upper: upperView, sum: sumView, search: searchView, settings: settingsView, ai: aiView, manual: manualView, pair: pairView })
 window.app = app
+// 編集欄のキーより先に見る
+addEventListener('keydown', (e) => { if (!document.querySelector('dialog[open]') && app.key(e)) { e.preventDefault(); e.stopPropagation() } }, true)
 addEventListener('keydown', (e) => { if (!document.querySelector('dialog[open]') && app.view?.key?.(e)) e.preventDefault() })
 addEventListener('unhandledrejection', (e) => { console.error(e.reason); app.toast(t('うまくいきませんでした: {0}', String((e.reason as Error)?.message ?? e.reason))) })
 // 幅が変わって並びが変わる時は、描き直す

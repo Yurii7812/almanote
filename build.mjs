@@ -9,7 +9,9 @@ await Promise.all([
   build({ ...o, target: 'es2022', entryPoints: ['ui/main.ts'], outfile: 'dist/ui.js', platform: 'browser', format: 'iife', loader: { '.md': 'text' } }),
 ])
 copyFileSync('ui/index.html', 'dist/index.html')
-copyFileSync('ui/style.css', 'dist/style.css')
+// 背景の模様は、線の色だけを明るい・暗いで変えて、CSS に入れる
+const wall = (color) => `url("data:image/svg+xml,${encodeURIComponent(readFileSync('ui/wall.svg', 'utf8').trim().replace('#000', color))}")`
+writeFileSync('dist/style.css', readFileSync('ui/style.css', 'utf8').replaceAll(/wall\((#[0-9a-f]+)\)/g, (_, c) => wall(c)))
 copyFileSync('assets/almanote-icon.png', 'dist/icon.png')
 
 // スマホ：同じ画面に、頼み先（host.js）だけを足す

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { day, read, start, today } from './helper.ts'
 const shot = process.env.SHOTS
 test('ブロックの見出し：押すと飛び、箇条書きを触ると左もついてくる', async () => {
-  const r = await start({ size: [1280, 800], seed: (v) => day(v, today, Array.from({ length: 120 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '一つ目'], [1, '一つ目の二'], [3, '三つ目']]) })
+  const r = await start({ size: [1280, 1500], seed: (v) => day(v, today, Array.from({ length: 120 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '一つ目'], [1, '一つ目の二'], [3, '三つ目']]) })
   const { page } = r, now = page.locator('.blockhead[aria-current]'), left = page.locator('.left')
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
   await expect(page.locator('.blockhead')).toHaveText(['ブロック1', 'ブロック2', 'ブロック3', 'ブロック4'])

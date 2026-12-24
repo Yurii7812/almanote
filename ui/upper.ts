@@ -5,23 +5,10 @@ import type { App, Place, View } from './app.ts'
 import { bullets, fromBody, toBody, type Bullets } from './bullets.ts'
 import { composer, filesOf } from './composer.ts'
 import { fill, h } from './dom.ts'
-import { tools } from './head.ts'
+import { iconButton, layers, tools } from './head.ts'
 import { name as shown, short, t, weekday } from './lang.ts'
 import { body } from './render.ts'
 
-const LAYERS = [['day', '日'], ['week', '週'], ['month', '月'], ['year', '年'], ['index', 'index']] as const
-
-/** その層の、一番近いファイル：上は親をたどり、下はその中の一番新しいもの */
-async function near(app: App, from: string, k: dates.Kind): Promise<string> {
-  for (let n: string | undefined = from; n; n = dates.parent(n)) if (dates.kind(n) === k) return n
-  const inside = (n: string) => { for (let p: string | undefined = n; p; p = dates.parent(p)) if (p === from) return true; return false }
-  const last = app.state[`last-${k}`]
-  if (last && dates.kind(last) === k && inside(last)) return last
-  const all = (await app.store.names()).filter((n) => dates.kind(n) === k)
-  let now: string | undefined = app.writing
-  while (now && dates.kind(now) !== k) now = dates.parent(now)
-  return all.find(inside) ?? now!
-}
 /** 見出しの左に出す名前。今日だけ赤 */
 export function sectionHead(n: string): (Node | string)[] {
   if (dates.kind(n) === 'day') return [String(+n.slice(8)), h('small', null, ` ${weekday(n)}`)]
@@ -35,18 +22,19 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
   const all = (await app.store.names()).filter((n) => dates.kind(n) === kind)
   const prev = all.find((n) => n < name), next = all.filter((n) => n > name).at(-1)
   const nm = shown(name)
-  const sum = h('button', { type: 'button', class: app.phone ? 'txtbtn' : 'btn dark', onclick: () => void app.go({ v: 'sum', name, child: p.focus }) }, t('まとめる'))
-  const tabs = h('nav', { class: 'tabs' }, LAYERS.map(([k, l]) => h('button', {
-    type: 'button', 'aria-current': k === kind ? 'page' : undefined,
-    onclick: async () => { if (k === kind) return; if (k === 'day') return app.today(); await app.go({ v: 'upper', name: await near(app, name, k), focus: name }) },
-  }, k === 'index' ? l : t(l))))
-  const step = (n: string | undefined, label: string) => h('button', { type: 'button', class: 'btn', disabled: !n, onclick: () => void app.go({ v: 'upper', name: n! }, { replace: true }) }, label)
+  const sum = iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name, child: p.focus }))
+  const tabs = layers(app, () => name)
+  const step = (n: string | undefined, label: string, i: 'back' | 'next') => {
+    const b = iconButton(i, label, () => void app.go({ v: 'upper', name: n! }, { replace: true }))
+    b.disabled = !n
+    return b
+  }
   const LABEL = { week: ['前の週', '次の週'], month: ['前の月', '次の月'], year: ['前の年', '次の年'] } as const
-  const steps = kind === 'index' || kind === 'day' ? undefined : h('div', { class: 'steps' }, h('span', { class: 'grow sub' }, app.phone && nm.sub), step(prev, t(LABEL[kind][0])), step(next, t(LABEL[kind][1])))
+  const steps = kind === 'index' || kind === 'day' ? undefined : h('div', { class: 'steps' }, h('span', { class: 'grow sub' }, app.phone && nm.sub), step(prev, t(LABEL[kind][0]), 'back'), step(next, t(LABEL[kind][1]), 'next'))
   const h1 = h('h1', null, nm.main, !app.phone && nm.sub && h('small', null, ` ${nm.sub}`))
   const top = app.phone
     ? [h('header', { class: 'top' }, h1, h('span', { class: 'grow' }), sum, tools(app)), tabs]
-    : h('header', { class: 'top' }, h1, tabs, h('span', { class: 'grow' }), sum, tools(app))
+    : h('header', { class: 'top' }, tabs, h1, h('span', { class: 'grow' }), sum, tools(app))
   const list = h('div', { class: 'sections' })
   const scroll = h('main', { class: 'scroll' }, h('div', { class: 'col' }, steps, list))
   let raw: string | null = null
@@ -103,10 +91,12 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
   el.addEventListener('dragover', (e) => e.preventDefault())
   el.addEventListener('drop', async (e) => { e.preventDefault(); if (e.dataTransfer?.files.length) await app.attach(await filesOf(e.dataTransfer.files)) })
   return {
-    el,
+    el, input: bar,
+    spot: () => ({ top: scroll.scrollTop }),
+    child: () => p.focus,
     refresh: async () => { if (!edit) await draw() },
     flush: save,
     close: () => { clearTimeout(edit?.timer); edit?.b.destroy(); edit = undefined },
-    shown() { if (p.focus) list.querySelector(`[data-name="${p.focus}"]`)?.scrollIntoView({ block: 'nearest' }) },
+    shown() { const s = p.spot as { top: number } | undefined; if (s) scroll.scrollTop = s.top; else if (p.focus) list.querySelector(`[data-name="${p.focus}"]`)?.scrollIntoView({ block: 'nearest' }) },
   }
 }

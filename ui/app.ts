@@ -20,12 +20,19 @@ export interface View {
   close?(): void
   key?(e: KeyboardEvent): boolean
   shown?(): void
+  /** 今見ている所。Ctrl＋矢印で戻った時に、続きから見られるように */
+  spot?(): unknown
+  /** Ctrl＋↓ で下りる先 */
+  child?(): string | undefined
+  /** 今日に書く欄。end は、書いている日の最後尾を見せる */
+  input?: { focus(): void; focused(): boolean; atEnd?(): boolean; end?(): void | Promise<void>; rule?(): void }
 }
 /** 画面の行き先。at は行の番号、id は目印 */
 export type Place =
-  | { v: 'day'; name: string; at?: number; id?: string }
-  | { v: 'upper'; name: string; focus?: string }
-  | { v: 'sum'; name: string; child?: string }
+  | { v: 'day'; name: string; at?: number; id?: string; spot?: unknown }
+  | { v: 'upper'; name: string; focus?: string; spot?: unknown }
+  /** moved = まとめる画面のまま、ほかの階層・日付から来た */
+  | { v: 'sum'; name: string; child?: string; spot?: unknown; moved?: boolean }
   | { v: 'ai'; name: string }
   | { v: 'search' } | { v: 'settings' } | { v: 'manual'; m: 'toc' | 'writing' } | { v: 'pair' }
 
@@ -143,11 +150,67 @@ export class App {
     await this.show({ v: 'day', name: this.writing })
   }
 
+  /** Ctrl+J：入力欄へ移って最後尾を見せる。もうそこにいれば区切り。Ctrl+L：区切り。Ctrl+I：入力欄へ移るだけ */
+  key(e: KeyboardEvent): boolean {
+    const to = ({ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'prev', ArrowRight: 'next' } as const)[e.key as 'ArrowUp']
+    if (to && this.settings.arrows && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && ['day', 'upper', 'sum'].includes(this.here.v)) { void this.move(to); return true }
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.isComposing) return false
+    const i = this.view?.input
+    if (e.key === 'j') { void this.toEnd(!!i?.focused() && i.atEnd?.() === true); return true }
+    if (!i) return false
+    if (e.key === 'i') { i.focus(); return true }
+    if (e.key === 'l') { void this.rule().then(() => { this.view?.input?.focus() }); return true }
+    return false
+  }
+  private spots = new Map<string, unknown>()
+  private moving = false
+  /** Ctrl＋矢印：上・下の階層、同じ階層の前・次へ。まとめる画面では、開いたまま中身だけを入れ替える */
+  async move(dir: 'up' | 'down' | 'prev' | 'next'): Promise<void> {
+    if (this.moving) return
+    this.moving = true
+    try {
+      const p = this.here
+      if (p.v !== 'day' && p.v !== 'upper' && p.v !== 'sum') return
+      const { name } = p, sum = p.v === 'sum'
+      let to: string | undefined
+      if (dir === 'up') to = dates.parent(name)
+      else {
+        const names = await this.store.names()
+        if (dir === 'down') {
+          to = dates.kind(name) === 'day' ? undefined : this.view?.child?.() ?? names.filter((n) => dates.parent(n) === name)[0]
+          if (to && !names.includes(to) && to !== this.writing) to = undefined
+        } else {
+          const all = names.filter((n) => dates.kind(n) === dates.kind(name))
+          if (!sum && dates.kind(name) === 'day' && !all.includes(this.writing)) all.unshift(this.writing)
+          to = dir === 'prev' ? all.find((n) => n < name) : all.filter((n) => n > name).at(-1)
+        }
+      }
+      if (!to) return
+      await this.jump(to, dir === 'up' ? name : undefined, dir === 'down')
+    } finally { this.moving = false }
+  }
+  /** 今と同じ種類の画面（見る・まとめる）で、ほかの階層・日付へ。back なら、前に見ていた所から */
+  async jump(to: string, child?: string, back = false): Promise<void> {
+    const p = this.here
+    if (!('name' in p)) return
+    const sum = p.v === 'sum', key = (n: string) => `${sum} ${n}`
+    this.spots.set(key(p.name), this.view?.spot?.())
+    const spot = back ? this.spots.get(key(to)) : undefined
+    if (sum) return this.go({ v: 'sum', name: to, child, spot, moved: true }, { replace: true })
+    return this.go(dates.kind(to) === 'day' ? { v: 'day', name: to, spot } : { v: 'upper', name: to, focus: child, spot })
+  }
+  private async toEnd(there: boolean): Promise<void> {
+    if (there) return this.rule()
+    if (this.view?.input?.end) await this.view.input.end()
+    else await this.go({ v: 'day', name: this.writing })
+    this.view?.input?.focus()
+  }
+
   // ---- 書く ----
   /** 今日の一番下に入れる。見ている画面は動かさない */
   async send(text: string): Promise<void> {
     if (!/\S/.test(text)) return
-    const now = stampNow(), name = this.writing, r = this.reply, size = this.settings.lines
+    const now = stampNow(), name = this.writing, r = this.reply
     const wrapped = this.settings.wrap ? wrap(text) : text
     let link = ''
     if (r) {
@@ -169,7 +232,7 @@ export class App {
       }
       link = J.replyLine(line, r.name, id) + '\n'
     }
-    await this.store.editDay(name, (e) => J.marked(J.append(e, link + wrapped, now), size))
+    await this.store.editDay(name, (e) => J.append(e, link + wrapped, now))
     this.setReply(undefined)
     this.changed()
     if (wrapped !== text) this.toast(t('読みやすい所で改行しました'), t('戻す'), async () => {
@@ -191,6 +254,7 @@ export class App {
   /** 区切り。日付が変わっていたら、区切らずに新しい日へ */
   async rule(): Promise<void> {
     if (this.writing !== dates.today()) return this.today()
+    if (this.here.v === 'day' && this.here.name === this.writing && this.view?.input?.rule) return this.view.input.rule()
     if (await this.store.read(this.writing) === null) return
     await this.store.editDay(this.writing, J.rule)
     this.changed()
@@ -200,7 +264,7 @@ export class App {
       const as = await this.host.attach(f.name, f.data)
       const img = /\.(png|jpe?g|gif|webp|bmp|avif|heic|svg|tiff?)$/i.test(as)
       const l = img ? `![](attachments/${as})` : `[${f.name.replace(/[[\]]/g, '_')}](attachments/${as})`
-      await this.store.editDay(this.writing, (e) => J.marked(J.append(e, l, stampNow()), this.settings.lines))
+      await this.store.editDay(this.writing, (e) => J.append(e, l, stampNow()))
     }
     this.changed()
   }

@@ -1,6 +1,5 @@
 // 画面の訳。鍵は日本語
 export const EN: Record<string, string> = {
-  "1ブロックの行数": "Lines per block",
   "AIで作る": "Make with AI",
   "AIで目次を作る": "Make the contents with AI",
   "AIに貼って、返事をコピー": "Paste it into an AI, copy the answer",
@@ -75,6 +74,12 @@ export const EN: Record<string, string> = {
   "書けませんでした。文はそのまま残しています": "Could not save. Your text is still here",
   "小": "S",
   "消しました": "Deleted",
+  "区切りを消す": "Remove divider",
+  "Ctrl＋矢印で移動": "Move with Ctrl+arrows",
+  "よく切り替えるもの": "Quick settings",
+  "すべての設定": "All settings",
+  "ほかの階層へ": "Other levels",
+  "前の日も続けて見せる": "Show earlier days too",
   "消す": "Delete",
   "上": "up",
   "設定": "Settings",
@@ -153,7 +158,6 @@ export const EN: Record<string, string> = {
   "PC に届きません。PC で almanote を開き、同じ Wi-Fi にしてください。": "Can't reach the computer. Open almanote there and use the same Wi-Fi.",
 }
 export const RU: Record<string, string> = {
-  "1ブロックの行数": "Строк в блоке",
   "AIで作る": "Сделать с ИИ",
   "AIで目次を作る": "Оглавление с помощью ИИ",
   "AIに貼って、返事をコピー": "Вставьте в ИИ и скопируйте ответ",
@@ -228,6 +232,12 @@ export const RU: Record<string, string> = {
   "書けませんでした。文はそのまま残しています": "Не удалось сохранить. Текст остался в поле",
   "小": "М",
   "消しました": "Удалено",
+  "区切りを消す": "Удалить разделитель",
+  "Ctrl＋矢印で移動": "Переход по Ctrl+стрелки",
+  "よく切り替えるもの": "Быстрые настройки",
+  "すべての設定": "Все настройки",
+  "ほかの階層へ": "Другие уровни",
+  "前の日も続けて見せる": "Показывать и прошлые дни",
   "消す": "Удалить",
   "上": "выше",
   "設定": "Настройки",

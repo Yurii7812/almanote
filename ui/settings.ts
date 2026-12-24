@@ -31,9 +31,10 @@ export async function settingsView(app: App): Promise<View> {
     pick(t('言語'), 'lang', [['ja', '日本語'], ['en', 'English'], ['ru', 'Русский']], true)]
   const shape = [h2(app.phone ? t('書く') : t('形')),
     !app.phone && pick(t('書く時'), 'write', [['chat', t('チャット')], ['page', t('ページ')]]),
+    pick(t('前の日も続けて見せる'), 'before', on(t('出す'), t('隠す'))),
     !app.phone && pick(t('まとめる時'), 'sum', [['side', t('左右')], ['chat', t('チャット')]]),
     !app.phone && pick(t('ページでVimのキーを使う'), 'vim', on(t('使う'), t('使わない'))),
-    !app.phone && pick(t('1ブロックの行数'), 'lines', [[20, '20'], [30, '30'], [50, '50']]),
+    !app.phone && pick(t('Ctrl＋矢印で移動'), 'arrows', on(t('使う'), t('使わない'))),
     pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない')))]
   const pc = app.sync?.status
   const where = [h2(t('置き場所と同期')),

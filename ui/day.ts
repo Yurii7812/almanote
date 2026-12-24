@@ -6,7 +6,7 @@ import { toLines } from '../core/text.ts'
 import type { App, Place, View } from './app.ts'
 import { composer, filesOf, grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { choice, tools } from './head.ts'
+import { choice, iconButton, layers, tools } from './head.ts'
 import { dayName, t } from './lang.ts'
 import { page } from './page.ts'
 import { body, bullet, inline, quoteDate } from './render.ts'
@@ -24,10 +24,10 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
   const slot = h('div', { class: 'slot' })
   const header = () => fill(slot, dateHead(app, current, () => void app.go({ v: 'upper', name: dates.parent(current)!, focus: current })))
   header()
-  const top = h('header', { class: 'top' }, slot,
-    !app.phone && choice([{ v: 'chat' as const, label: t('チャット') }, { v: 'page' as const, label: t('ページ') }], paged ? 'page' : 'chat',
+  const top = h('header', { class: 'top' }, !app.phone && layers(app, () => current), slot,
+    !app.phone && choice([{ v: 'chat' as const, label: t('チャット'), icon: 'chat' as const }, { v: 'page' as const, label: t('ページ'), icon: 'page' as const }], paged ? 'page' : 'chat',
       async (v) => { await app.set({ write: v }); await app.go({ v: 'day', name: current }, { replace: true }) }, t('書く時')),
-    h('button', { type: 'button', class: app.phone ? 'txtbtn' : 'btn dark', onclick: () => void app.go({ v: 'sum', name: current }) }, t('まとめる')), tools(app))
+    iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name: current })), tools(app))
   if (paged) {
     const v = await page(app, p.name, p)
     return { ...v, el: h('div', { class: 'screen' }, top, v.el) }
@@ -42,10 +42,13 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
 
   const say = (name: string, b: J.Bubble): HTMLElement => {
     const lines = b.quote ? b.lines.slice(1) : b.lines
-    const el = h('div', { class: 'bubble', 'data-from': b.from },
+    const el = h('div', { class: 'bubble', 'data-from': b.from, 'data-at': b.at.slice(b.quote ? 1 : 0).join() },
       b.quote && h('button', { type: 'button', class: 'quote', onclick: (e: Event) => { e.stopPropagation(); void app.go(app.place(b.quote!.name, b.quote!.id)) } }, h('small', null, quoteDate(b.quote)), h('span', null, b.quote.text)),
       h('div', { class: 'say' }, lines.length === 1 && J.quoteOf(lines[0]) ? inline(lines[0], app.links) : body(lines, app.links)),
       b.time && h('time', { datetime: b.time }, `${+b.time.slice(11, 13)}:${b.time.slice(14, 16)}`))
+    // 時刻が最後の行に並ぶように、その分の空きを行の終わりに置く
+    const end = el.querySelector<HTMLElement>('.say > :last-child') ?? el.querySelector<HTMLElement>('.say')!
+    if (b.time && !end.querySelector('img') && !end.matches('img,hr')) { (end.querySelector('.txt') ?? end).append(h('span', { class: 'timegap', 'aria-hidden': true })); el.classList.add('timed') }
     const answer = () => {
       // 目に見える最初の行（引用の次）を指す
       const k = b.quote ? 1 : 0
@@ -65,6 +68,19 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
     el.addEventListener('contextmenu', (e) => { if (getSelection()?.toString() && !app.phone) return; e.preventDefault(); menu(e.clientX, e.clientY) })
     if (app.phone) swipe(row, el, answer)
     return row
+  }
+  /** 続けて書いた分（10分以内）は、ひとまとまり。しっぽは最後の吹き出しだけに付く */
+  const tail = (b: J.Bubble, next?: J.Bubble | J.Rule): boolean => next?.kind !== 'bubble' || (!!b.time && !!next.time && Date.parse(next.time) - Date.parse(b.time) >= 600_000)
+  /** 区切り。PC は重ねると × が出る。スマホは長押し */
+  const divider = (name: string, e: stamp.Entry[], b: J.Rule): HTMLElement => {
+    const drop = async () => {
+      const c = await app.store.editDay(name, (now) => J.removeRule(now, e, b.from))
+      app.changed()
+      if (c.after !== c.before) app.toast(t('消しました'), t('戻す'), () => app.undo(c))
+    }
+    const el = h('div', { class: 'rule' }, h('hr'), !app.phone && h('button', { type: 'button', class: 'ic', 'aria-label': t('区切りを消す'), title: t('区切りを消す'), onclick: () => void drop() }, icon('close')))
+    el.addEventListener('contextmenu', (x) => { x.preventDefault(); popup(x.clientX, x.clientY, [[t('区切りを消す'), () => void drop(), true]]) })
+    return el
   }
   const timeOf = (name: string, at: number) => ({ time: stamp.split(toLines(parts.get(name)?.raw ?? '')[at] ?? '').c })
   const edit = (name: string, b: J.Bubble, el: HTMLElement) => {
@@ -102,7 +118,12 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
     const toc = doc.parse(stamp.texts(e)).items
     fill(part.el, h('div', { class: 'dayline' }, dayName(name)),
       toc.length > 0 && h('div', { class: 'toc' }, toc.map((x) => { const l = bullet(x.ind.length / 2, ...inline(x.text, app.links)); l.addEventListener('click', () => reveal(name, String(x.id))); return l })),
-      J.bubbles(e).map((b) => (b.kind === 'rule' ? h('hr') : say(name, b))))
+      J.bubbles(e).map((b, i, all) => {
+        if (b.kind === 'rule') return divider(name, e, b)
+        const row = say(name, b)
+        row.classList.toggle('tail', tail(b, all[i + 1]))
+        return row
+      }))
     return part.el
   }
   const atEnd = () => scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60
@@ -115,14 +136,18 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
     if (i < 0) return
     const rows = [...part.el.querySelectorAll<HTMLElement>('.bubble')]
     const el = rows.filter((x) => +x.dataset.from! <= i).at(-1) ?? part.el
-    el.scrollIntoView({ block: 'center' })
+    // ブロックへ飛んだら、書いた時に見えていた所を一番上に
+    if (id && !id.startsWith('r')) {
+      const k = (el.dataset.at ?? '').split(',').filter((x) => x && +x < i).length
+      ;(el.querySelector(`.say [data-i="${k}"]`) ?? el).scrollIntoView({ block: 'start' })
+    } else el.scrollIntoView({ block: 'center' })
     el.classList.add('flash')
     setTimeout(() => el.classList.remove('flash'), 1600)
   }
   // 一番上を越えたら前の日、一番下を越えたら次の日
   let busy = false
   const more = async (dir: 1 | -1) => {
-    if (busy) return
+    if (busy || !app.settings.before) return
     busy = true
     try {
       const all = await names(), have = [...parts.keys()].sort(dates.newer)
@@ -152,16 +177,36 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
   scroll.addEventListener('scroll', () => { stick = atEnd() }, { passive: true })
   const view: View & { day: string } = {
     el, day: p.name,
+    input: {
+      ...bar,
+      atEnd: () => parts.has(app.writing) && atEnd(),
+      end: async () => {
+        if (!parts.has(app.writing)) return app.go({ v: 'day', name: app.writing })
+        stick = true
+        bottom()
+      },
+    },
     async refresh() {
       if (editing) return
       const end = stick
       for (const n of [...parts.keys()]) await draw(n)
       if (end) bottom()
     },
+    spot: () => {
+      if (stick) return undefined
+      const top = scroll.getBoundingClientRect().top
+      for (const [n, x] of parts) if (n === current) for (const e of x.el.querySelectorAll<HTMLElement>('.bubble')) {
+        const r = e.getBoundingClientRect()
+        if (r.bottom > top) return { from: e.dataset.from, off: r.top - top }
+      }
+    },
     close: () => size.disconnect(),
     shown() {
+      const s = p.spot as { from?: string; off?: number } | undefined, was = s?.from && flow.querySelector<HTMLElement>(`.bubble[data-from="${s.from}"]`)
+      if (was) stick = false
       size.observe(flow); size.observe(scroll)
-      if (p.id || p.at !== undefined) reveal(p.name, p.id, p.at)
+      if (was) scroll.scrollTop += was.getBoundingClientRect().top - scroll.getBoundingClientRect().top - s!.off!
+      else if (p.id || p.at !== undefined) reveal(p.name, p.id, p.at)
       else if (stick) bottom()
       if (!app.phone) bar.focus()
       watch()

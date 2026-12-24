@@ -8,8 +8,12 @@ import { filled } from './text.ts'
 const plainEntries = (l: string[]): Entry[] => l.map((t) => ({ t }))
 
 /** 目印を付け直す（時刻はそのまま） */
-export function marked(e: Entry[], size = doc.BLOCK): Entry[] {
-  const lines = texts(e), next = doc.ensureMarks(lines, size)
+export function marked(e: Entry[], size = doc.BLOCK, upto = Infinity): Entry[] {
+  return withMarks(e, (l) => doc.ensureMarks(l, size, upto))
+}
+/** 目印を足すだけの書き換え */
+export function withMarks(e: Entry[], f: (lines: string[]) => string[]): Entry[] {
+  const lines = texts(e), next = f(lines)
   let k = 0
   return next.map((t) => (k < e.length && lines[k] === t ? e[k++] : { t }))
 }
@@ -32,6 +36,22 @@ export function rule(e: Entry[]): Entry[] {
   while (i > j && (!filled(e[i].t) || doc.isMark(e[i].t))) i--
   if (j < 0 || i <= j || doc.isRule(e[i].t)) return e
   return [...e.slice(0, i + 1), ...plainEntries(['', '---'])]
+}
+
+/** 区切りを消す。前後の吹き出しがつながらないように、空行を1つ残す。外で変わって見つからなければ、何もしない */
+export function removeRule(e: Entry[], was: Entry[], from: number): Entry[] {
+  // 番号がずれていたら、前後の文が同じ区切りを探す
+  const around = (l: Entry[], i: number) => {
+    const w = texts(l).map((t, k) => (doc.isMark(t) || !filled(t) ? -1 : k)).filter((k) => k >= 0), n = w.indexOf(i)
+    return [w[n - 1], w[n + 1]].map((k) => (k === undefined ? '' : `${l[k].c ?? ''} ${l[k].t}`)).join('\n')
+  }
+  const want = around(was, from)
+  const at = bubbles(e).filter((x) => x.kind === 'rule' && around(e, x.from) === want).map((x) => x.from).sort((a, b) => Math.abs(a - from) - Math.abs(b - from))[0]
+  if (at === undefined) return e
+  const out = e.toSpliced(at, 1)
+  if (at < out.length && !filled(out[at].t) && !filled(out[at - 1].t)) out.splice(at, 1)
+  else if (at === out.length && !filled(out[at - 1].t) && filled(out[at - 2]?.t ?? '') && out[at - 2].t !== doc.JOURNAL) out.pop()
+  return out
 }
 
 export interface Bubble { kind: 'bubble'; from: number; to: number; lines: string[]; at: number[]; time?: string; quote?: Quote }

@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as dates from '../../core/dates.ts'
 test('左を読み進めると右もついてくる。Enter で右へ', async () => {
-  const r = await start({ size: [1280, 800], seed: (v) => day(v, today, Array.from({ length: 60 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '一つ目'], [2, '二つ目']]) })
+  const r = await start({ size: [1280, 1500], seed: (v) => day(v, today, Array.from({ length: 60 }, (_, i) => `${i + 1}行目`).join('\n'), [[1, '一つ目'], [2, '二つ目']]) })
   const { page } = r, now = page.locator('.blockhead[aria-current]'), left = page.locator('.read')
   await page.getByRole('button', { name: 'まとめる', exact: true }).click()
   await expect(now).toHaveText('ブロック2')
