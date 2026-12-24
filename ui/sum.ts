@@ -182,13 +182,29 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       if (day) ed!.goto(block())
       else {
         build()
-        const v = ed!.view, l = v.state.doc.line(v.state.doc.lines)
-        // 書いてあれば、その下に続きの行を
-        if (filled(l.text)) v.dispatch({ changes: { from: l.to, insert: '\n' }, selection: { anchor: l.to + 1 } })
+        // もう書いてあれば、そのまとめの上に止まるだけ（足すなら Enter）
+        const v = ed!.view
+        v.dispatch({ selection: { anchor: v.state.doc.length } })
         right.querySelector('.now')?.scrollIntoView({ block: 'nearest' })
       }
-      ed!.focus()
+      if (document.activeElement !== read) ed!.focus()
     }
+    // 左を読んでいる時：Tab で次へ、Enter で右へ。端でもう一度回すと、右も一緒に次へ
+    read.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') { e.preventDefault(); void step(e.shiftKey ? -1 : 1) }
+      else if (e.key === 'Enter') { e.preventDefault(); ed!.focus() }
+    })
+    let wheel = 0, edge = false, moving = false
+    read.addEventListener('wheel', (e) => {
+      const d = e.deltaY > 0 ? 1 : -1, end = d > 0 ? read.scrollTop >= max() - 2 : read.scrollTop < 2
+      // 1回の動きの途中で端に着いた時は、そこで止まる
+      if (e.timeStamp - wheel > 200) edge = end
+      wheel = e.timeStamp
+      if (!edge || !end || moving || !e.deltaY || !list[at + d]) return
+      edge = false
+      moving = true
+      void step(d).finally(() => { moving = false })
+    }, { passive: true })
     focus = turn
     write2 = right
   } else {

@@ -1,6 +1,6 @@
 // 仮のスマホ（エミュレーター）で通す。SERIAL=emulator-5584 npm run test:android
 // 本物のスマホには触らない：emulator- で始まる物だけ
-import { _android, expect, test, type AndroidDevice, type Page } from '@playwright/test'
+import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import * as dates from '../../core/dates.ts'
@@ -9,16 +9,24 @@ import { plain } from '../e2e/helper.ts'
 const SERIAL = process.env.SERIAL ?? '', shot = process.env.SHOTS
 if (!/^emulator-\d+$/.test(SERIAL)) throw new Error('SERIAL=emulator-… を渡してください')
 const ADB = `${process.env.ANDROID_HOME ?? `${homedir()}/Android/Sdk`}/platform-tools/adb`
-const PKG = 'net.yurii.almanote', DIR = '/sdcard/Documents/almanote', today = dates.today()
+const PKG = 'net.yurii.almanote', PORT = 9333, DIR = '/sdcard/Documents/almanote', today = dates.today()
 const adb = (...a: string[]) => execFileSync(ADB, ['-s', SERIAL, ...a], { encoding: 'utf8', maxBuffer: 1e8 })
 const sh = (c: string) => adb('shell', c)
 const file = (n = today) => { try { return sh(`cat ${DIR}/${n}.md 2>/dev/null`) } catch { return '' } }
 const body = () => plain(file()).split('# ジャーナル\n\n')[1] ?? ''
 const front = () => sh('dumpsys activity activities | grep -E "topResumedActivity"')
-let d: AndroidDevice
+let b: Browser | undefined
+// アプリを途中で落とすので、Playwright の Android 接続（固まる）ではなく、毎回つなぎ直す
 const open = async (): Promise<Page> => {
   sh(`am start -W -n ${PKG}/.MainActivity`)
-  const p = await (await d.webView({ pkg: PKG })).page()
+  await b?.close().catch(() => {})
+  const url = `http://127.0.0.1:${PORT}`
+  await expect.poll(async () => {
+    try { adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${sh(`pidof ${PKG}`).trim()}`); return (await (await fetch(`${url}/json/list`)).json()).length } catch { return 0 }
+  }, { timeout: 20000 }).toBe(1)
+  b = await chromium.connectOverCDP(url, { noDefaults: true })
+  const p = b.contexts()[0].pages()[0]
+  p.setDefaultTimeout(20000)
   await p.waitForSelector('.screen')
   return p
 }
@@ -33,7 +41,7 @@ const point = async (p: Page, l: ReturnType<Page['locator']>): Promise<[number, 
 }
 const snap = (n: string) => { if (shot) execFileSync('sh', ['-c', `${ADB} -s ${SERIAL} exec-out screencap -p > ${shot}/a-${n}.png`]) }
 
-test.beforeAll(async () => { d = (await _android.devices()).find((x) => x.serial() === SERIAL)!; d.setDefaultTimeout(20000) })
+test.afterAll(async () => { await b?.close().catch(() => {}); adb('forward', '--remove', `tcp:${PORT}`) })
 test.beforeEach(wipe)
 const say = async (p: Page, t: string) => { await p.getByRole('textbox', { name: '今日に書く' }).fill(t); await p.getByRole('button', { name: '送る' }).click() }
 
@@ -76,7 +84,7 @@ test('書く・まとめる・検索・返事・戻る', async () => {
   sh(`input swipe 900 ${y} 400 ${y} 300`)
   await expect(p.locator('.composer .to')).toContainText('りんごが安かった。')
   await say(p, 'また買う')
-  await expect.poll(body).toMatch(/> りんごが安かった。.*\]\(.*#\d+\)\nまた買う\n/)
+  await expect.poll(body).toMatch(/\n\[りんごが安かった。.*\]\(.*#r\d+\)\nまた買う\n/)
   await p.waitForTimeout(400)
   snap('reply')
   sh('input keyevent 4'); await p.waitForTimeout(600); sh('input keyevent 4')

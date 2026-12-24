@@ -1,5 +1,7 @@
 package net.yurii.almanote
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -14,7 +16,7 @@ fun writeText(f: File, text: String, check: () -> Boolean = { true }): Boolean {
     if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) throw IOException("${dir.name} を作れません")
     val tmp = File(dir, ".${f.name}.tmp")
     try {
-        FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() }
+        try { FileOutputStream(tmp).use { it.write(text.toByteArray()); it.fd.sync() } } catch (e: IOException) { if (denied(e)) throw Hidden(); throw e }
         if (!check()) return false
         // 自分に見えないファイルがその名前にあると、置き換えで消してしまう。新しく作れるかで確かめる
         if (!f.exists()) {
@@ -26,7 +28,9 @@ fun writeText(f: File, text: String, check: () -> Boolean = { true }): Boolean {
         return true
     } finally { tmp.delete() }
 }
-fun readText(f: File): String? = if (f.exists()) f.readText() else null
+private fun denied(e: IOException) = (e.cause as? ErrnoException)?.errno == OsConstants.EACCES
+/** 無ければ null。あるのに読めなければ Hidden */
+fun readText(f: File): String? = try { if (f.exists()) f.readText() else null } catch (e: IOException) { if (denied(e)) throw Hidden(); throw e }
 
 class Vault(val dir: File) {
     private fun path(name: String): File {
@@ -34,7 +38,8 @@ class Vault(val dir: File) {
         return File(dir, "$name.md")
     }
     fun list(): List<String> = dir.list().orEmpty().filter { it.endsWith(".md") && !it.startsWith(".") }.map { it.removeSuffix(".md") }
-    fun read(name: String): String? = readText(path(name))
+    /** 見るためのもの。許しが無くて読めない時は、無いものとして見せる（書く時は write が Hidden で止める） */
+    fun read(name: String): String? = try { readText(path(name)) } catch (_: Hidden) { null }
     fun write(name: String, text: String, was: String?): Boolean { val p = path(name); return writeText(p, text) { readText(p) == was } }
 
     fun attachment(file: String): File {
