@@ -107,7 +107,7 @@ export class SyncServer {
     const v = this.vault(), c = this.config
     return {
       hashes: () => v.hashes(), read: (n) => v.read(n), attachments: () => v.attachments(),
-      attachRead: (n, f) => v.attachRead(n, f), attachWrite: (n, f, d, l) => v.attachWrite(n, f, d, l),
+      attachRead: (n, f) => v.attachRead(n, f), attachWrite: (n, f, d, l, w) => v.attachWrite(n, f, d, l, w),
       manual: (m) => c.manual(m), saveManual: (m, t) => c.saveManual(m, t),
       write: async (n, t, was) => {
         const now = await v.read(n)

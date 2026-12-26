@@ -45,6 +45,8 @@ export interface Host extends Files {
   attachUrl(file: string): string
   /** 添付の中身 */
   attachment(file: string): Promise<Uint8Array>
+  /** 添付を書き換える（網の画像だけに使う）。今の中身のハッシュが was の時だけ。違っていたら false */
+  replace(file: string, data: Uint8Array, was: string): Promise<boolean>
   openAttachment(file: string): Promise<void>
   openUrl(url: string): Promise<void>
   copy(text: string): Promise<void>

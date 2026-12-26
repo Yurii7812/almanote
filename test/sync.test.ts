@@ -84,6 +84,26 @@ test('番号と添付がぶつかっても、リンクは正しい所へ飛び�
   expect(await sync()).toBe(false)
 })
 
+test('網の画像：片方で直せば新しいほうに、両方で直せば両方残る', async () => {
+  const { pc, ph, sync, cut } = await pair(), N = 'web-2026-12-24.png'
+  pc.attach(N, '一'); await pc.send(`[web:雨](attachments/${N})`, '09:00:00'); await sync()
+  expect(ph.file(N)).toBe('一')
+  const both = (t: string) => { for (const x of [pc, ph]) { expect(x.file(N)).toBe(t); expect(readdirSync(join(x.dir, 'attachments')).sort()).toEqual([N]) } }
+  ph.attach(N, 'スマホで直した'); await sync(); both('スマホで直した')
+  pc.attach(N, 'PC で直した'); await sync(); both('PC で直した')
+  // 送っている途中で切れても、古いほうで上書きしない
+  for (let k = 1; k < 16; k++) { ph.attach(N, `直し${k}`); cut(k); await sync().catch((e) => { if (!(e instanceof Cut)) throw e }); cut(Infinity); await sync(); both(`直し${k}`) }
+  expect(await sync()).toBe(false)
+  pc.attach(N, 'PC の'); ph.attach(N, 'スマホの'); await sync(); await sync()
+  for (const x of [pc, ph]) { expect(x.file(N)).toBe('PC の'); expect(x.file('web-2026-12-24-2.png')).toBe('スマホの'); expect(x.text()).toContain(`[web:雨](attachments/${N}) [web](attachments/web-2026-12-24-2.png)`) }
+  expect(ph.all()).toEqual(pc.all()); expect(await sync()).toBe(false)
+  // 離れて別々に作った網
+  const M = 'web-2026-12-25.png'
+  pc.attach(M, 'P'); await pc.send(`[web:P](attachments/${M})`, '10:00:00'); ph.attach(M, 'S'); await ph.send(`[web:S](attachments/${M})`, '11:00:00'); await sync(); await sync()
+  expect(pc.text()).toContain(`[web:P](attachments/${M})`); expect(pc.text()).toContain('[web:S](attachments/web-2026-12-25-2.png)'); expect(ph.file('web-2026-12-25-2.png')).toBe('S')
+  expect(ph.all()).toEqual(pc.all()); expect(await sync()).toBe(false)
+})
+
 test('マニュアルも合う。知らない鍵・送り直しには何も返さない。QR が読める', async () => {
   const { pc, ph, sync, server, key } = await pair()
   pc.man.toc = '一文で\n'; ph.man.writing = '改行する\n'

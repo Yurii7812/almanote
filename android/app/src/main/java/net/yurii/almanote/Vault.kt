@@ -118,12 +118,12 @@ class Vault(val dir: File) {
         // ギャラリーに、控えの写真を並べない
         File(root, ".nomedia").createNewFile()
         dir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".md") }.forEach { it.copyTo(File(tmp, it.name)) }
-        // 添付は書き換わらないので、控え全体で1つずつ
+        // 添付は、控え全体で1つずつ。書き換わるのは網の画像だけ
         val files = File(dir, "attachments").listFiles().orEmpty().filter { it.isFile }
         if (files.isNotEmpty()) File(root, "attachments").mkdirs()
         for (f in files) {
             val c = File(File(root, "attachments"), f.name)
-            if (c.length() == f.length() && c.exists()) continue
+            if (c.exists() && c.length() == f.length() && c.lastModified() >= f.lastModified()) continue
             val t = File(c.parentFile, ".${f.name}.part")
             f.copyTo(t, true)
             t.renameTo(c)

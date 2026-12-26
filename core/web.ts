@@ -33,7 +33,7 @@ export function wires(lines: Line[], at: Map<number, Rect>): (Wire | undefined)[
   return base.map((w, i) => w && { ...w, d: hopPath(w.ends.start, w.ends.end, hops.get(String(i).padStart(5, '0')) ?? []) })
 }
 
-/** 網の画像の名前。直すたびに新しい画像になる（添付は書き換えない） */
+/** 網の画像の名前。直すと、同じ名前のまま書き換わる */
 export const WEB = /^web-\d{4}-\d\d-\d\d(-\d+)?\.png$/
 
 // ---- 元の所 ----
@@ -51,7 +51,7 @@ export function webLine(n: Net, file: string): string {
   const refs = [...new Set(n.words.flatMap((w) => w.ref ?? []))]
   return [`[web${title ? `:${title}` : ''}](attachments/${file})`, ...refs.map((r) => `[${refName(r)}](${refTo(r)})`)].join(' ')
 }
-/** 前の画像を指している所を、新しい1行に。同じ行のほかの字は残す */
+/** file を指している所を、新しい1行に。同じ行のほかの字は残す */
 export function swapLine(text: string, old: string, line: string): string {
   return text.replace(new RegExp(LINE.replace('FILE', esc(old)), 'g'), () => line)
 }

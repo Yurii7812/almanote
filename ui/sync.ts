@@ -34,7 +34,7 @@ export class PhoneSync {
     if (!p) return false
     await this.running
     // 相手が変わる。前に合わせた中身の控えは使わない（index が無ければ、両方の中身を全部残す形で合わせる）
-    for (const k of ['index', 'journal', 'sent']) await this.host.keep!.write(k, null)
+    for (const k of ['index', 'journal', 'sent', 'files']) await this.host.keep!.write(k, null)
     this.pc = p
     this.error = undefined
     await this.save()

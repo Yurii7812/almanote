@@ -63,8 +63,8 @@ export function layers(app: App, name: () => string, go?: (k: dates.Kind) => unk
 }
 
 /** 同じ階層の前・次。どの画面でも、同じ場所に出す */
-export function steps(app: App, name: () => string): { el: HTMLElement; paint(): Promise<void> } {
-  const go = (d: 'prev' | 'next') => async () => { const to = (await beside())[d]; if (to) await app.jump(to) }
+export function steps(app: App, name: () => string, move: (to: string) => unknown = (to) => app.jump(to)): { el: HTMLElement; paint(): Promise<void> } {
+  const go = (d: 'prev' | 'next') => async () => { const to = (await beside())[d]; if (to) await move(to) }
   const beside = async () => {
     const n = name(), k = dates.kind(n), all = (await app.store.names()).filter((x) => dates.kind(x) === k)
     if (k === 'day' && !all.includes(app.writing)) all.unshift(app.writing)

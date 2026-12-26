@@ -5,13 +5,14 @@ import * as doc from '../core/doc.ts'
 import * as J from '../core/journal.ts'
 import { plain, searchFile, terms } from '../core/search.ts'
 import * as stamp from '../core/stamp.ts'
+import { hashOf } from '../core/sync.ts'
 import { filled, toLines } from '../core/text.ts'
 import { KINDS, kindPreview, type LinkKind } from '../core/edge.ts'
 import { gap, placeAround, segHitsRect } from '../core/place.ts'
 import { embed, empty, extract, lineColor, NEW_KINDS, refLabel, swapLine, webLine, wires, type Line, type Net, type Rect, type Word } from '../core/web.ts'
 import type { App, Place, View } from './app.ts'
 import { fill, h, icon } from './dom.ts'
-import { backButton, choice, iconButton, tools } from './head.ts'
+import { backButton, choice, iconButton, layers, near, steps, tools } from './head.ts'
 import { name as shown, t } from './lang.ts'
 
 const DRAFT = 'web-draft'
@@ -67,25 +68,31 @@ async function picture(n: Net): Promise<Uint8Array> {
   // toBlob は、ほかが忙しいと何秒も待たされる。閉じる時に間に合うように、その場で作る
   return embed(Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (x) => x.charCodeAt(0)), n)
 }
-/** 画像を置いて、md の1行を直す（無ければ今日の一番下に足す）。前の画像は消さない */
-async function keep(app: App, n: Net, old: string | undefined, day: string): Promise<string> {
-  const file = await app.host.attach(`web-${dates.today()}.png`, await picture(n)), line = webLine(n, file)
+/** 今ある網の画像。was は、開いた時の中身のハッシュ */
+interface Old { file: string; was: string }
+/** 画像を書き換え、md の1行も直す（新しい網なら、画像を置いて今日の一番下に足す）。
+ * 開いている間にほかで直されていたら、書き換えずに、別の網として両方残す */
+async function keep(app: App, n: Net, old: Old | undefined, day: string): Promise<Old> {
+  const png = await picture(n), was = await hashOf(png)
+  const same = !!old && await app.host.replace(old.file, png, old.was).catch(() => false), file = same ? old!.file : await app.host.attach(`web-${dates.today()}.png`, png), line = webLine(n, file)
   let found = false
-  if (old) for (const f of await app.store.names()) {
-    if (!(await app.store.read(f))?.includes(`(attachments/${old})`)) continue
-    const swap = (x: string) => { const y = swapLine(x, old, line); if (y !== x) found = true; return y }
-    if (dates.kind(f) === 'day') await app.store.editDay(f, (e) => e.map((x) => ({ ...x, t: swap(x.t) })))
-    else await app.store.editUpper(f, (l) => l.map(swap))
+  if (same) for (const f of await app.store.names()) {
+    if (!(await app.store.read(f))?.includes(`](attachments/${file})`)) continue
+    found = true
+    const swap = (x: string) => swapLine(x, file, line)
+    if (dates.kind(f) === 'day') await app.store.editDay(f, (e) => (e.some((x) => swap(x.t) !== x.t) ? e.map((x) => ({ ...x, t: swap(x.t) })) : e))
+    else await app.store.editUpper(f, (l) => (l.some((x) => swap(x) !== x) ? l.map(swap) : l))
   }
   if (!found) await app.store.editDay(day, (e) => J.append(e, line, dates.stampNow()))
-  return file
+  app.sync?.soon() // 画像だけが変わった時も
+  return { file, was }
 }
 /** 書いている途中で切れた網を、ファイルに入れる */
 export async function rescue(app: App): Promise<void> {
   const d = app.state[DRAFT]
   if (!d) return
-  const { net, file, day } = JSON.parse(d) as { net: Net; file?: string; day: string }
-  if (!empty(net)) await keep(app, net, file, day)
+  const { net, old, day } = JSON.parse(d) as { net: Net; old?: Old; day: string }
+  if (!empty(net)) await keep(app, net, old, day)
   app.remember(DRAFT, '')
 }
 
@@ -118,9 +125,10 @@ async function groups(app: App, name: string, k: Kind, deep = true): Promise<Gro
 export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promise<View> {
   await rescue(app)
   const day = app.writing
-  let net: Net = { title: '', words: [], lines: [] }
+  let net: Net = { title: '', words: [], lines: [] }, old: Old | undefined
   if (p.file) {
-    const had = await app.host.attachment(p.file).then(extract).catch(() => undefined)
+    const png = await app.host.attachment(p.file).catch(() => undefined), had = png && await extract(png).catch(() => undefined)
+    if (png && had) old = { file: p.file, was: await hashOf(png) }
     // 網のデータが無い画像は、いつもの開き方で
     if (!had) { await app.host.openAttachment(p.file); queueMicrotask(() => void app.leave()) } else net = had
   }
@@ -151,7 +159,7 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
     if (ed) { const w = n.words.find((x) => x.id === ed!.word); if (w) w.text = ed.area.value; else if (filled(ed.area.value)) { n.words.push({ id, x: ed.x, y: ed.y, text: ed.area.value }); if (ed.from !== undefined) n.lines.push([ed.from, id, 0, 0, '']) } }
     return n
   }
-  const note = () => { const n = now(), s = JSON.stringify(n); app.remember(DRAFT, s === base ? '' : JSON.stringify({ net: n, file: p.file, day })) }
+  const note = () => { const n = now(), s = JSON.stringify(n); app.remember(DRAFT, s === base ? '' : JSON.stringify({ net: n, old, day })) }
   const change = (f: () => void) => { undo.push(copy(net)); if (undo.length > 200) undo.shift(); redo.length = 0; f(); note(); draw() }
   const turn = (from: Net[], to: Net[]) => { finish(); const n = from.pop(); if (!n) return; to.push(copy(net)); net = n; title.value = net.title; note(); choose([...sel].filter((x) => word(x))) }
   const add = (text: string, at: { x: number; y: number }, from?: number, ref?: string): number => {
@@ -192,11 +200,22 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
   }
 
   // ---- 書く ----
+  /** 書いている間も、つなぐ線を出しておく */
+  const tie = () => {
+    svg.querySelector('.tie')?.remove()
+    const a = word(ed?.from)
+    if (!ed || !a) return
+    const x = wires([[0, 1, 0, 0, '']], new Map([[0, rect(a)], [1, { x: ed.x, y: ed.y, w: parseFloat(ed.area.style.width) || 45, h: parseFloat(ed.area.style.height) || 29 }]]))[0]!
+    const l = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    l.setAttribute('class', 'tie'); l.setAttribute('d', x.d)
+    svg.append(l)
+  }
   const size = () => {
     if (!ed) return
     const s = shape(ed.area.value || ' ')
     Object.assign(ed.area.style, { width: `${Math.max(s.w + 2, 45)}px`, height: `${s.h}px` })
     ed.area.classList.toggle('long', s.long)
+    tie()
   }
   /** 書き終える。書いた言葉の番号を返す */
   const finish = (): number | undefined => {
@@ -349,6 +368,7 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
       const s = shape(w.text), r = at.get(w.id)!
       return h('div', { class: `word${w.fill ? ` f${w.fill}` : ''}${sel.has(w.id) ? ' on' : ''}${s.long ? ' long' : ''}${w.ref ? ' ref' : ''}`, 'data-word': w.id, style: { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` } }, s.rows.join('\n'), w.ref && h('small', null, refLabel(w.ref)))
     }), ed?.area)
+    tie()
     hint.hidden = net.words.length > 0 || !!ed
     bar.undo.disabled = !undo.length; bar.redo.disabled = !redo.length
     select.setAttribute('aria-pressed', String(mode === 'select')); link.setAttribute('aria-pressed', String(mode === 'link')); ops.disabled = !sel.size && !wire.size && !ed
@@ -509,7 +529,11 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
 
   // ---- 横：箇条書きとジャーナル ----
   const find = h('input', { type: 'search', placeholder: t('検索'), 'aria-label': t('検索') }), list = h('div', { class: 'web-list' })
-  let kind: Kind = 'toc', asked = 0
+  /** 横に出している所。網を開いた所とは関係なく、どこへでも動ける */
+  let kind: Kind = 'toc', asked = 0, where = p.name
+  const nav = h('div', { class: 'web-nav' }), step = steps(app, () => where, (to) => move(to))
+  const route = () => { fill(nav, layers(app, () => where, async (k) => move(await near(app, where, k))), step.el); void step.paint() }
+  const move = (to: string) => { where = to; find.value = ''; route(); return load(true) }
   const load = async (top = false) => {
     const n = ++asked, words = terms(find.value), out: Group[] = []
     if (words.length) for (const f of await app.store.names()) {
@@ -518,20 +542,20 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
       const l = dates.kind(f) === 'day' ? stamp.join(await marked(app, f)) : toLines(raw)
       for (const x of searchFile(f, l, words, kind === 'toc' ? 'sum' : 'journal')) out.push({ ref: x.block !== undefined ? `${f}#${x.block}` : x.section ?? f, rows: [x.text] })
       if (out.length >= 200) break
-    } else out.push(...await groups(app, p.name, kind))
+    } else out.push(...await groups(app, where, kind))
     if (n !== asked) return
     const was = list.scrollTop
-    fill(list, out.length ? out.map((g) => h('section', null,
+    fill(list, !words.length && h('h2', null, shown(where).main, shown(where).sub && h('small', null, ` ${shown(where).sub}`)), out.length ? out.map((g) => h('section', null,
       h('div', { class: 'web-from' }, h('button', { type: 'button', class: 'web-ref', title: t('リンクだけを入れる'), onclick: () => void quote(g.ref) }, refLabel(g.ref)), h('span', { class: 'grow' }), iconButton('page', t('元の所を開く'), () => go(g.ref))),
       g.rows.map((r) => h('button', { type: 'button', class: 'web-row', onclick: () => void quote(g.ref, r) }, r)))) : h('p', { class: 'none' }, words.length ? t('見つかりませんでした') : t('まだ書いていない')))
     // ジャーナルは、最後に書いた所から
-    list.scrollTop = !top ? was : kind === 'journal' && !words.length && dates.kind(p.name) === 'day' ? list.scrollHeight : 0
+    list.scrollTop = !top ? was : kind === 'journal' && !words.length && dates.kind(where) === 'day' ? list.scrollHeight : 0
   }
   const pick = (k: Kind) => { kind = k; void load(true) }
   const tabs = h('div')
   const paint = () => fill(tabs, choice<Kind>([{ v: 'toc', label: t('箇条書き') }, { v: 'journal', label: t('ジャーナル') }], kind, pick))
   find.addEventListener('input', () => void load(true))
-  const aside = h('aside', { class: 'web-side', 'aria-label': t('もとの文') }, h('div', { class: 'web-pick' }, find, tabs), list)
+  const aside = h('aside', { class: 'web-side', 'aria-label': t('もとの文') }, nav, h('div', { class: 'web-pick' }, find, tabs), list)
   // 押しても、書いている言葉から離れない（離れるのは quote の中で）
   list.addEventListener('mousedown', (e) => e.preventDefault())
   const open = (on: boolean) => {
@@ -541,9 +565,10 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
     X -= board.getBoundingClientRect().left - x
     look(); bar.side.setAttribute('aria-pressed', String(on)); const w = word([...sel][0]); if (w && on) see(rect(w))
   }
-  const s = p.spot as { x: number; y: number; z: number; side: boolean; kind: Kind; top: number; q: string } | undefined
-  if (s) { kind = s.kind; find.value = s.q } else if (!(await groups(app, p.name, 'toc')).length) kind = 'journal'
+  const s = p.spot as { x: number; y: number; z: number; side: boolean; kind: Kind; top: number; q: string; where: string } | undefined
+  if (s) { kind = s.kind; find.value = s.q; where = s.where } else if (!(await groups(app, p.name, 'toc')).length) kind = 'journal'
   paint()
+  route()
   open(s?.side ?? !app.phone)
 
   let saving: Promise<void> = Promise.resolve()
@@ -552,7 +577,8 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
       finish()
       const text = JSON.stringify(net)
       if (text === base || empty(net)) return app.remember(DRAFT, '')
-      p.file = await keep(app, net, p.file, day)
+      old = await keep(app, net, old, day)
+      p.file = old.file
       base = text
       app.remember(DRAFT, '')
     }
@@ -569,7 +595,7 @@ export async function webView(app: App, p: Extract<Place, { v: 'web' }>): Promis
   return {
     el, leave,
     refresh: () => load(),
-    spot: () => ({ x: X, y: Y, z: Z, side: !aside.hidden, kind, top: list.scrollTop, q: find.value }),
+    spot: () => ({ x: X, y: Y, z: Z, side: !aside.hidden, kind, top: list.scrollTop, q: find.value, where }),
     shown() {
       if (s) { X = s.x; Y = s.y; Z = s.z } else whole()
       look(); draw()

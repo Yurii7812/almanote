@@ -31,7 +31,7 @@ function pretend(real: Host): Host {
     onChange: () => {},
     state: async () => ({}), saveState: async () => {},
     attach: async (n, d) => { let as = n; for (let i = 2; data.has(as); i++) as = n.replace(/(\.[^.]*)?$/, `-${i}$1`); data.set(as, d); shots.set(as, URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>]))); return as },
-    attachUrl: (f) => shots.get(f) ?? '', attachment: async (f) => data.get(f)!, openAttachment: async () => {},
+    attachUrl: (f) => shots.get(f) ?? '', attachment: async (f) => data.get(f)!, replace: async (f, d) => { data.set(f, d); return true }, openAttachment: async () => {},
     choosePlace: async () => false,
   }
 }

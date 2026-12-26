@@ -65,7 +65,7 @@ export class Client implements Remote {
   async write(name: string, text: string, was: string | null) { return (await this.call('write', { name, text, was })).head.r as boolean }
   async got(name: string) { return (await this.call('got', { name })).head.r as string | null }
   async attachRead(name: string, from: number) { const r = await this.call('attachRead', { name, from }); return { data: r.data, size: r.head.r as number } }
-  async attachWrite(name: string, from: number, data: Uint8Array, last: boolean) { return (await this.call('attachWrite', { name, from, last }, data)).head.r as boolean }
+  async attachWrite(name: string, from: number, data: Uint8Array, last: boolean, was?: string) { return (await this.call('attachWrite', { name, from, last, ...(was === undefined ? {} : { was }) }, data)).head.r as boolean }
   async manual(m: Manual) { return (await this.call('manual', { m })).head.r as string | null }
   async saveManual(m: Manual, text: string | null) { await this.call('saveManual', { m, text }) }
   /** 合わせ終わったことを知らせる（PC の設定に時刻を出すため） */
@@ -115,7 +115,7 @@ export class Server {
       }
       case 'got': return { r: this.taken.get(md()) ?? null }
       case 'attachRead': { const x = await d.attachRead(str('name'), Number(h.from)); return { r: x.size, data: x.data } }
-      case 'attachWrite': return { r: await d.attachWrite(str('name'), Number(h.from), data, h.last === true) }
+      case 'attachWrite': return { r: await d.attachWrite(str('name'), Number(h.from), data, h.last === true, typeof h.was === 'string' ? h.was : undefined) }
       case 'manual': return { r: await d.manual(m()) }
       case 'saveManual': return { r: await d.saveManual(m(), h.text === null ? null : str('text')) }
       case 'done': return { r: await this.on('done') }

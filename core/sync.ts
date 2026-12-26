@@ -4,10 +4,12 @@ import * as dates from './dates.ts'
 import type { Manual } from './host.ts'
 import { mergeFile, renumber, rewrite, type Renames } from './merge.ts'
 import type { Store } from './store.ts'
+import { WEB } from './web.ts'
 
 const enc = new TextEncoder()
 export const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b as ArrayBuffer), (x) => x.toString(16).padStart(2, '0')).join('')
-export const hash = async (t: string) => hex(await crypto.subtle.digest('SHA-256', enc.encode(t)))
+export const hashOf = async (b: Uint8Array) => hex(await crypto.subtle.digest('SHA-256', b as Uint8Array<ArrayBuffer>))
+export const hash = (t: string) => hashOf(enc.encode(t))
 
 /** 片方の置き場所。名前 → 中身のハッシュ（SHA-256） */
 export interface Side {
@@ -122,16 +124,23 @@ export class Sync {
       .sort((a, b) => layer[dates.kind(a)!] - layer[dates.kind(b)!] || (a < b ? -1 : 1))
 
     // ---- 同じ名前で中身が違う添付：スマホのを -2 にする ----
+    // 網の画像だけは、直すと同じ名前のまま書き換わる。前に合わせた時から片方だけが変わっていれば、新しいほうを使う
+    const files: Record<string, string> = JSON.parse(await this.keep.read('files') ?? '{}'), mine = new Set<string>(), twins = new Map<string, string>()
     const moved = new Map<string, string>()
     for (const [n, h] of Object.entries(LA)) {
       if (RA[n] === undefined || RA[n] === h) continue
+      if (WEB.test(n) && files[n] !== undefined) {
+        if (RA[n] === files[n]) { mine.add(n); continue }
+        if (h === files[n]) continue
+      }
       const dot = n.lastIndexOf('.'), [stem, ext] = dot > 0 ? [n.slice(0, dot), n.slice(dot)] : [n, '']
       for (let i = 2; ; i++) {
         const as = `${stem}-${i}${ext}`
         if ((LA[as] ?? h) !== h || (RA[as] ?? h) !== h) continue
         if (LA[as] === undefined && !await copy(this.local, n, this.local, as)) continue
         LA[as] = h
-        moved.set(n, as)
+        if (WEB.test(n)) twins.set(n, as)
+        if (!WEB.test(n) || files[n] === undefined) moved.set(n, as)
         break
       }
     }
@@ -151,6 +160,17 @@ export class Sync {
       await this.fix(names, moved)
       L = await this.local.hashes()
     }
+
+    // ---- 両方で直した網：スマホの -2 へのリンクを、元のリンクの隣に置く（別々に作った網なら、上で指す先が直っている） ----
+    for (const [n, as] of twins) {
+      const all = Object.keys(L), has = async (f: string, x: string) => (await this.store.read(f))?.includes(`](attachments/${x})`) ?? false
+      if ((await Promise.all(all.map((f) => has(f, as)))).some(Boolean)) continue
+      const put = (t: string) => t.replace(`](attachments/${n})`, `](attachments/${n}) [web](attachments/${as})`)
+      for (const f of all) if (await has(f, n)) {
+        if (dates.kind(f) === 'day') await this.store.editDay(f, (e) => e.map((x) => ({ ...x, t: put(x.t) }))); else await this.store.editUpper(f, (l) => l.map(put))
+      }
+    }
+    if (twins.size) L = await this.local.hashes()
 
     // ---- 1つずつ合わせる ----
     let changed = false
@@ -200,7 +220,12 @@ export class Sync {
 
     // ---- 添付 ----
     for (const [n, h] of Object.entries(LA)) if (RA[n] === undefined) { if (!await copy(this.local, n, remote)) throw new Again(); RA[n] = h; changed = true }
-    for (const [n, h] of Object.entries(RA)) if (LA[n] !== h) { if (!await copy(remote, n, this.local, n, LA[n])) throw new Again(); changed = true }
+    // PC が前の版だと、書き換えを断る。その時は、両方そのままにしておく
+    for (const n of mine) if (await copy(this.local, n, remote, n, RA[n])) { RA[n] = LA[n]; changed = true }
+    for (const [n, h] of Object.entries(RA)) if (LA[n] !== h && !mine.has(n)) { if (!await copy(remote, n, this.local, n, LA[n])) throw new Again(); LA[n] = h; changed = true }
+    const next = Object.fromEntries(Object.entries(RA).filter(([n, h]) => WEB.test(n) && LA[n] === h))
+    for (const n of mine) next[n] ??= files[n]
+    if (JSON.stringify(next) !== JSON.stringify(files)) await this.keep.write('files', JSON.stringify(next))
     return changed
   }
 }

@@ -43,7 +43,12 @@ const host = {
   post: async (url: string, b: Uint8Array) => bytes(await call('post', url, await base64(b))),
   find: async (port: number, b: Uint8Array) => ask<string[]>('find', port, await base64(b)),
   attachUrl: (f: string) => `/attachments/${encodeURIComponent(f)}`,
-  attachment: async (f: string) => { const r = await fetch(`/attachments/${encodeURIComponent(f)}`); if (!r.ok) throw new Error(`${r.status}`); return new Uint8Array(await r.arrayBuffer()) },
+  attachment: async (f: string) => { const r = await fetch(`/attachments/${encodeURIComponent(f)}`, { cache: 'no-store' }); if (!r.ok) throw new Error(`${r.status}`); return new Uint8Array(await r.arrayBuffer()) },
+  async replace(f: string, d: Uint8Array, was: string) {
+    let ok = false
+    for (let i = 0; i < d.length; i += PART) ok = await ask<boolean>('attachWrite', f, i, await base64(d.subarray(i, i + PART)), i + PART >= d.length, was)
+    return ok
+  },
   onChange: (f: () => void) => { on.change.push(f) },
   dark: () => Native.dark(),
   onDark: (f: () => void) => { on.dark.push(f) },
