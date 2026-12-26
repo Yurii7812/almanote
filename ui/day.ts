@@ -6,7 +6,7 @@ import { toLines } from '../core/text.ts'
 import type { App, Place, View } from './app.ts'
 import { composer, filesOf, grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { choice, iconButton, layers, second, steps, tools } from './head.ts'
+import { backButton, choice, iconButton, layers, second, steps, tools } from './head.ts'
 import { dayName, t } from './lang.ts'
 import { page } from './page.ts'
 import { body, bullet, inline, quoteDate } from './render.ts'
@@ -14,7 +14,7 @@ import { body, bullet, inline, quoteDate } from './render.ts'
 export function dateHead(app: App, name: string, go: () => void): HTMLElement {
   const [y, m, d] = name.split('-')
   const day = h('span', { class: name === dates.today() ? 'd today' : 'd' }, d)
-  return h('h1', { class: 'date' }, app.phone && app.canBack && name !== app.writing && h('button', { type: 'button', class: 'ic', 'aria-label': t('戻る'), onclick: () => void app.back() }, icon('back')),
+  return h('h1', { class: 'date' },
     h('button', { type: 'button', class: 'datebtn', 'aria-label': `${dates.title(name)} ${t('週へ')}`, onclick: go }, h('span', { class: 'y' }, y), h('span', null, m), day, icon('down', 14)))
 }
 
@@ -25,10 +25,10 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
   const header = () => fill(slot, dateHead(app, current, () => void app.go({ v: 'upper', name: dates.parent(current)!, focus: current })))
   header()
   const tabs = layers(app, () => current), step = steps(app, () => current), low = app.phone && second(tabs, step.el)
-  const top = h('header', { class: 'top' }, !app.phone && [tabs, step.el], slot, app.phone && h('span', { class: 'grow' }),
+  const top = h('header', { class: 'top' }, app.phone ? backButton(app, undefined, app.canBack) : [tabs, step.el], slot, app.phone && h('span', { class: 'grow' }),
     !app.phone && choice([{ v: 'chat' as const, label: t('チャット'), icon: 'chat' as const }, { v: 'page' as const, label: t('ページ'), icon: 'page' as const }], paged ? 'page' : 'chat',
       async (v) => { await app.set({ write: v }); await app.go({ v: 'day', name: current }, { replace: true }) }, t('書く時')),
-    iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name: current })), tools(app))
+    tools(app, () => current))
   if (paged) {
     const v = await page(app, p.name, p)
     return { ...v, el: h('div', { class: 'screen' }, top, low, v.el) }
@@ -155,9 +155,14 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
       const i = all.indexOf(dir > 0 ? have[0] : have[have.length - 1])
       const next = all[i - dir]
       if (i < 0 || !next) return
-      const el = await draw(next), was = scroll.scrollHeight
-      if (dir > 0) flow.append(el)
-      else { flow.prepend(el); scroll.scrollTop += scroll.scrollHeight - was }
+      const el = await draw(next)
+      // 足しても、見えている行は動かさない（日付の札が出て、下に足した時もずれる）
+      const top = scroll.getBoundingClientRect().top, line = [...flow.querySelectorAll('.bubble')].find((x) => x.getBoundingClientRect().bottom > top), y = line?.getBoundingClientRect().top ?? 0, h0 = scroll.scrollHeight
+      if (dir > 0) flow.append(el); else flow.prepend(el)
+      if (line) scroll.scrollTop += line.getBoundingClientRect().top - y
+      else if (dir < 0) scroll.scrollTop += scroll.scrollHeight - h0
+      // 続きが出ただけ。最後尾へ飛ばない
+      now()
     } finally { busy = false }
   }
   const watch = () => {
@@ -173,7 +178,11 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
   const el = h('div', { class: 'screen' }, top, low, scroll, bar.el)
   el.addEventListener('dragover', (e) => e.preventDefault())
   el.addEventListener('drop', async (e) => { e.preventDefault(); if (e.dataTransfer?.files.length) await app.attach(await filesOf(e.dataTransfer.files)) })
-  const size = new ResizeObserver(() => { if (stick) bottom() })
+  // 大きさが本当に変わった時だけ。見ていた所へ戻している間と、その直後の知らせでは動かさない
+  let was = '', settling = false
+  const now = () => { was = sizes(); stick = atEnd() }
+  const sizes = () => `${flow.offsetHeight} ${scroll.clientHeight}`
+  const size = new ResizeObserver(() => { if (settling || sizes() === was) return; was = sizes(); if (stick) bottom() })
   let stick = p.name === app.writing && !p.id && p.at === undefined
   scroll.addEventListener('scroll', () => { stick = atEnd() }, { passive: true })
   const view: View & { day: string } = {
@@ -194,7 +203,7 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
       if (end) bottom()
     },
     spot: () => {
-      if (stick) return undefined
+      if (scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 2) return { end: true }
       const top = scroll.getBoundingClientRect().top
       for (const [n, x] of parts) if (n === current) for (const e of x.el.querySelectorAll<HTMLElement>('.bubble')) {
         const r = e.getBoundingClientRect()
@@ -203,10 +212,26 @@ export async function dayView(app: App, p: Extract<Place, { v: 'day' }>): Promis
     },
     close: () => size.disconnect(),
     shown() {
-      const s = p.spot as { from?: string; off?: number } | undefined, was = s?.from && flow.querySelector<HTMLElement>(`.bubble[data-from="${s.from}"]`)
-      if (was) stick = false
+      const s = p.spot as { from?: string; off?: number; end?: true } | undefined, seen = s?.from && flow.querySelector<HTMLElement>(`.bubble[data-from="${s.from}"]`)
+      if (seen) stick = false
+      if (s?.end) stick = true
       size.observe(flow); size.observe(scroll)
-      if (was) scroll.scrollTop += was.getBoundingClientRect().top - scroll.getBoundingClientRect().top - s!.off!
+      if (seen) void (async () => {
+        settling = true
+        try {
+        // 見ていた行を、同じ高さに。前後の日が足りなくて届かなければ、続きを出してから
+        for (let i = 0; i < 40; i++) {
+          // 描き直されていたら、今あるほうを
+          const part = flow.querySelector<HTMLElement>(`[data-day="${p.name}"] .bubble[data-from="${s!.from}"]`)
+          if (!part) return
+          const off = () => part.getBoundingClientRect().top - scroll.getBoundingClientRect().top - s!.off!
+          scroll.scrollTop += off()
+          if (Math.abs(off()) < 1.5 || !app.settings.before) return
+          await more(off() > 0 ? 1 : -1)
+          await new Promise((f) => setTimeout(f, 15))
+        }
+        } finally { was = sizes(); settling = false }
+      })()
       else if (p.id || p.at !== undefined) reveal(p.name, p.id, p.at)
       else if (stick) bottom()
       if (!app.phone) bar.focus()

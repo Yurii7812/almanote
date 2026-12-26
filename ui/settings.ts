@@ -1,15 +1,15 @@
 import type { Settings } from '../core/host.ts'
-import type { App, View } from './app.ts'
+import type { App, Place, View } from './app.ts'
 import { popup } from './day.ts'
 import { h } from './dom.ts'
-import { choice, iconButton } from './head.ts'
+import { backButton, choice } from './head.ts'
 import { t } from './lang.ts'
 import { when } from './pair.ts'
 import { practice } from './practice.ts'
 
-export async function settingsView(app: App): Promise<View> {
+export async function settingsView(app: App, p: Extract<Place, { v: 'settings' }>): Promise<View> {
   const s = app.settings
-  const again = () => app.go({ v: 'settings' }, { replace: true })
+  const again = () => app.go({ v: 'settings', spot: app.view?.spot?.() }, { replace: true })
   const place = await app.host.place()
   const row = (label: string, ...right: (Node | string)[]) => h('div', { class: 'setrow' }, h('span', { class: 'grow' }, label), ...right)
   /** 選ぶもの。PC は並べ、スマホは今の値だけを出して、押すと選ぶ */
@@ -68,8 +68,8 @@ export async function settingsView(app: App): Promise<View> {
   const about = now ? [h2(t('使い方')), act(t('練習'), t('始める'), () => void practice(app)), row(`${t('新しい版')}（${t('今は {0}', now)}）`, update)] : []
   const leave = () => void app.leave()
   const el = h('div', { class: 'screen settings' },
-    app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('設定')))
-      : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('設定')), iconButton('close', t('閉じる'), leave)),
+    h('header', { class: 'top' }, backButton(app, leave), h('h1', null, t('設定'))),
     h('main', { class: 'scroll' }, h('div', { class: 'cols' }, ...(app.phone ? [h('div', null, looks, manuals, shape, where, about)] : [h('div', null, looks, shape), h('div', null, where, manuals, about)]))))
-  return { el, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
+  const scroll = el.querySelector('.scroll')!
+  return { el, spot: () => scroll.scrollTop, shown() { scroll.scrollTop = p.spot as number ?? 0 }, key(e) { if (e.key === 'Escape') { leave(); return true } return false } }
 }

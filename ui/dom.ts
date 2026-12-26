@@ -23,6 +23,13 @@ export function fill(el: Element, ...kids: Child[]): void { el.replaceChildren()
 const ICONS = {
   search: '<circle cx="9" cy="9" r="6"/><path d="M13.5 13.5L18 18"/>',
   settings: '<path d="M3 6h14M3 14h14"/><circle cx="7" cy="6" r="2" class="hole"/><circle cx="13" cy="14" r="2" class="hole"/>',
+  left: '<path d="M16.5 10H4M9 4.5L3.5 10 9 15.5"/>',
+  web: '<circle cx="5" cy="5.5" r="2.2"/><circle cx="15" cy="7" r="2.2"/><circle cx="8.5" cy="15" r="2.2"/><path d="M7.2 5.8l5.6.9M5.8 7.6l2 5.2M13.6 8.7l-3.7 4.6"/>',
+  trash: '<path d="M3.5 5.5h13M8 5.5v-2h4v2M5.5 5.5l.8 11h7.4l.8-11M8.5 8.5v5M11.5 8.5v5"/>',
+  edit: '<path d="M3.5 16.5h3L15.5 7.5l-3-3-9 9zM11 6l3 3"/>',
+  flip: '<path d="M4 7h12l-3-3M16 13H4l3 3"/>',
+  undo: '<path d="M7 4L3.5 7.5 7 11M3.5 7.5H12a4.5 4.5 0 0 1 0 9H8"/>',
+  redo: '<path d="M13 4l3.5 3.5L13 11M16.5 7.5H8a4.5 4.5 0 0 0 0 9h4"/>',
   back: '<path d="M12 4l-6 6 6 6"/>',
   next: '<path d="M8 4l6 6-6 6"/>',
   down: '<path d="M5 8l5 5 5-5"/>',

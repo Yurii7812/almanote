@@ -9,6 +9,7 @@ import { fill, h } from './dom.ts'
 import { setLang, t } from './lang.ts'
 import type { Links } from './render.ts'
 import { PhoneSync } from './sync.ts'
+import { WEB } from '../core/web.ts'
 
 export interface View {
   el: HTMLElement
@@ -16,11 +17,13 @@ export interface View {
   refresh?(): void | Promise<void>
   /** 書きかけをファイルに入れる */
   flush?(): Promise<void>
+  /** ほかの画面へ行く時、窓を閉じる時に、仕上げてファイルに入れる */
+  leave?(): Promise<void>
   /** 画面から外れる時 */
   close?(): void
   key?(e: KeyboardEvent): boolean
   shown?(): void
-  /** 今見ている所。Ctrl＋矢印で戻った時に、続きから見られるように */
+  /** 今見ている所。戻った時に、続きから見られるように */
   spot?(): unknown
   /** Ctrl＋↓ で下りる先 */
   child?(): string | undefined
@@ -28,13 +31,15 @@ export interface View {
   input?: { focus(): void; focused(): boolean; atEnd?(): boolean; end?(): void | Promise<void>; rule?(): void }
 }
 /** 画面の行き先。at は行の番号、id は目印 */
-export type Place =
-  | { v: 'day'; name: string; at?: number; id?: string; spot?: unknown }
-  | { v: 'upper'; name: string; focus?: string; spot?: unknown }
+export type Place = { spot?: unknown } & (
+  | { v: 'day'; name: string; at?: number; id?: string }
+  | { v: 'upper'; name: string; focus?: string }
   /** moved = まとめる画面のまま、ほかの階層・日付から来た */
-  | { v: 'sum'; name: string; child?: string; spot?: unknown; moved?: boolean }
+  | { v: 'sum'; name: string; child?: string; moved?: boolean }
+  /** 網（webbing）。name は、横に出す所。file が無ければ新しい網 */
+  | { v: 'web'; name: string; file?: string }
   | { v: 'ai'; name: string }
-  | { v: 'search' } | { v: 'settings' } | { v: 'manual'; m: 'toc' | 'writing' } | { v: 'pair' }
+  | { v: 'search' } | { v: 'settings' } | { v: 'manual'; m: 'toc' | 'writing' } | { v: 'pair' })
 
 /** 返事の相手。from は行の番号（検索から）、b は吹き出し */
 export interface Reply { name: string; at: number; line: string; time?: string; id?: string }
@@ -70,6 +75,7 @@ export class App {
   }
   async openLink(to: string): Promise<void> {
     const a = /^attachments\/([^/]+)$/.exec(to)
+    if (a && WEB.test(a[1])) return this.go({ v: 'web', name: 'name' in this.here ? this.here.name : this.writing, file: a[1] })
     if (a) return this.host.openAttachment(a[1])
     const m = /^([0-9a-z-]+)\.md(?:#(r?\d+))?$/.exec(to)
     if (m && dates.kind(m[1])) return this.go(this.place(m[1], m[2]))
@@ -114,6 +120,7 @@ export class App {
 
   async show(p: Place): Promise<void> {
     const n = ++this.turn
+    await this.view?.leave?.()
     await this.view?.flush?.()
     const v = await this.views[p.v](this, p as never)
     if (n !== this.turn) { v.close?.(); return }
@@ -124,15 +131,16 @@ export class App {
     fill(this.root, v.el)
     v.shown?.()
   }
-  /** 行き先へ。戻れるように、今の場所を積む */
+  /** 行き先へ。戻れるように、今の場所と見ていた所を積む */
   async go(p: Place, o: { replace?: boolean } = {}): Promise<void> {
-    if (this.here && !o.replace) { this.past.push(this.here); if (this.past.length > 50) this.past.shift() }
+    await this.view?.leave?.()
+    if (this.here && !o.replace) { this.past.push({ ...this.here, ...(this.here.v === 'day' ? { id: undefined, at: undefined } : {}), spot: this.view?.spot?.() } as Place); if (this.past.length > 50) this.past.shift() }
     await this.show(p)
   }
   /** 戻る先が、今と同じ画面なら外す（まとめるから戻った時） */
-  drop(v: Place['v'], name: string): void {
+  drop(v: Place['v'], name: string): Place | undefined {
     const l = this.past.at(-1)
-    if (l && l.v === v && 'name' in l && l.name === name) this.past.pop()
+    if (l && l.v === v && 'name' in l && l.name === name) return this.past.pop()
   }
   get canBack() { return this.past.length > 0 }
   async back(): Promise<boolean> {
@@ -210,7 +218,7 @@ export class App {
     this.spots.set(key(p.name), this.view?.spot?.())
     const spot = back ? this.spots.get(key(to)) : undefined
     if (sum) return this.go({ v: 'sum', name: to, child, spot, moved: true }, { replace: true })
-    return this.go(dates.kind(to) === 'day' ? { v: 'day', name: to, spot } : { v: 'upper', name: to, focus: child, spot })
+    return this.go(dates.kind(to) === 'day' ? { v: 'day', name: to, spot } : { v: 'upper', name: to, focus: child, spot }, { replace: dates.kind(to) === dates.kind(p.name) }) // 前・次は積まない（Neovim 版の gh・gl と同じ）
   }
   private async toEnd(there: boolean): Promise<void> {
     if (there) return this.rule()

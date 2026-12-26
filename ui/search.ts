@@ -7,7 +7,7 @@ import { toLines } from '../core/text.ts'
 import type { App, View } from './app.ts'
 import { composer } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { iconButton } from './head.ts'
+import { backButton, iconButton } from './head.ts'
 import { dayName, name as shown, t } from './lang.ts'
 import { body, hit } from './render.ts'
 
@@ -90,7 +90,7 @@ export async function searchView(app: App): Promise<View> {
   const leave = () => { app.linking = linking && { name: linking.name, pos: linking.pos }; void app.leave() }
   const bar = linking ? undefined : composer(app)
   const el = h('div', { class: 'screen search' },
-    h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), !app.phone && h('h1', null, t('検索')), input, !app.phone && tabs),
+    h('header', { class: 'top' }, backButton(app, leave), !app.phone && h('h1', null, t('検索')), input, !app.phone && tabs),
     app.phone && tabs, h('main', { class: 'two' }, h('div', { class: 'left' }, count, list), !app.phone && side), bar?.el)
   run()
   return {

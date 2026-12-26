@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 const call = (name: string) => (...a: unknown[]) => ipcRenderer.invoke('host', name, ...a)
-const NAMES = ['list', 'read', 'write', 'settings', 'saveSettings', 'state', 'saveState', 'attach', 'openAttachment', 'openUrl', 'copy', 'paste',
+const NAMES = ['list', 'read', 'write', 'settings', 'saveSettings', 'state', 'saveState', 'attach', 'attachment', 'openAttachment', 'openUrl', 'copy', 'paste',
   'manual', 'saveManual', 'place', 'choosePlace', 'openBackup', 'version', 'newVersion', 'update', 'invite', 'uninvite', 'paired', 'forget', 'usbPhones', 'usbInstall', 'usbSync'] as const
 contextBridge.exposeInMainWorld('host', {
   platform: 'desktop',

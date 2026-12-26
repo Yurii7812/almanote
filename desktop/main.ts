@@ -41,6 +41,7 @@ const host = {
   read: (n: string) => vault.read(n),
   write: (n: string, t: string, was: string | null) => vault.write(n, t, was),
   attach: (n: string, d: Uint8Array) => vault.attach(n, d),
+  attachment: (f: string) => fs.readFile(vault.attachPath(f)),
   settings: () => config.settings(),
   saveSettings: async (s: Settings) => { nativeTheme.themeSource = s.theme; await config.save(s) },
   state: () => config.state(),

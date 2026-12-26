@@ -4,7 +4,7 @@ import jsQR from 'jsqr'
 import qrcode from 'qrcode-generator'
 import type { App, View } from './app.ts'
 import { fill, h } from './dom.ts'
-import { iconButton } from './head.ts'
+import { backButton } from './head.ts'
 import { t } from './lang.ts'
 import * as dates from '../core/dates.ts'
 
@@ -79,7 +79,7 @@ async function desktop(app: App): Promise<View> {
   const timer = setInterval(() => void paint(), 1500)
   await paint()
   return {
-    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('スマホと合わせる')), iconButton('close', t('閉じる'), leave)),
+    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, backButton(app, leave), h('h1', null, t('スマホと合わせる'))),
       h('main', { class: 'scroll' }, h('div', { class: 'pair' }, list, h('h2', null, 'USB'), usb, h('h2', null, t('同じWi-Fi')), qr(code), h('p', null, t('スマホの almanote の設定で「PCと合わせる」を押して、これを読んでください。同じ Wi-Fi で使えます。'))))),
     close() { closed = true; clearInterval(timer); clearInterval(watch); void host.uninvite!() },
     key(e) { if (e.key === 'Escape') { leave(); return true } return false },
@@ -136,7 +136,7 @@ async function phone(app: App): Promise<View> {
   }
   s.onChange = paint
   return {
-    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('PCと合わせる'))), h('main', { class: 'scroll' }, box)),
+    el: h('div', { class: 'screen settings' }, h('header', { class: 'top' }, backButton(app, leave), h('h1', null, t('PCと合わせる'))), h('main', { class: 'scroll' }, box)),
     shown() { if (s.status) paint(); else void scan() },
     close() { off(); s.onChange = () => {} },
   }

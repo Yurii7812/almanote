@@ -6,11 +6,29 @@ import { quick } from './quick.ts'
 
 export const iconButton = (name: Parameters<typeof icon>[0], label: string, run: () => void) =>
   h('button', { type: 'button', class: 'ic', 'aria-label': label, title: label, onclick: run }, icon(name))
-/** 検索と設定 */
-export const tools = (app: App) => [
+/** 右上の並び：網・まとめる・検索・設定。どの画面でも同じ場所に出し、開いているもの（on）は、もう一度押すと閉じる */
+export const tools = (app: App, name: () => string, on?: 'web' | 'sum', close?: () => void) => {
+  const mode = (v: 'web' | 'sum', label: string, run: () => void) => {
+    const b = iconButton(v, on === v ? `${t('終わる')}（Esc）` : label, on === v ? close! : run)
+    if (on === v) b.setAttribute('aria-pressed', 'true')
+    return b
+  }
+  const all = [
+  mode('web', t('網を書く'), () => void app.go({ v: 'web', name: name() })),
+  mode('sum', t('まとめる'), () => void app.go({ v: 'sum', name: name(), child: app.here.v === 'upper' ? app.here.focus : undefined })),
   iconButton('search', t('検索'), () => void app.go({ v: 'search' })),
   h('button', { type: 'button', class: 'ic', 'aria-label': t('設定'), title: t('設定'), onclick: (e: Event) => quick(app, e.currentTarget as HTMLElement) }, icon('settings')),
-]
+  ]
+  // 網を書いている間は使わない。消すとほかがずれるので、薄くする
+  if (on === 'web') for (const b of all.slice(1)) b.disabled = true
+  return all
+}
+/** 左上の「戻る」。スマホでは、戻る所が無い時も場所を空けておく（日付が横にずれないように） */
+export const backButton = (app: App, run: () => void = () => void app.leave(), show = true): HTMLElement => {
+  const b = iconButton('left', t('戻る'), run)
+  if (!show) b.style.visibility = 'hidden'
+  return b
+}
 /** どれか1つを選ぶボタンの並び */
 export function choice<T>(items: { v: T; label: string; icon?: Parameters<typeof icon>[0] }[], now: T, pick: (v: T) => void, label?: string): HTMLElement {
   const el = h('div', { class: 'choice', role: 'group', 'aria-label': label }, items.map((x) => h('button', {

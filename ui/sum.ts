@@ -7,7 +7,8 @@ import type { App, Place, View } from './app.ts'
 import { bullets, fromBody, head, toBody, type Bullets, type Line, type Heads } from './bullets.ts'
 import { grow } from './composer.ts'
 import { fill, h, icon } from './dom.ts'
-import { choice, iconButton, LAYERS, layers, near, second } from './head.ts'
+import { dateHead } from './day.ts'
+import { backButton, choice, iconButton, LAYERS, layers, near, second, tools } from './head.ts'
 import { name as shown, t } from './lang.ts'
 import { body, bullet, inline } from './render.ts'
 
@@ -222,10 +223,9 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
   const finish = async () => {
     await commit()
     if (day && p.moved) { app.drop('day', name); await app.go({ v: 'day', name }, { replace: true }) }
-    else if (day) { if (!await app.back()) await app.today() } else await app.go({ v: 'upper', name, focus: key() }, { replace: true }).then(() => app.drop('upper', name))
+    else if (day) { if (!await app.back()) await app.today() } else await app.go({ v: 'upper', name, focus: key(), spot: app.drop('upper', name)?.spot }, { replace: true })
   }
   const title = shown(name)
-  const h1 = h('h1', null, side && title.sub ? `${title.main}（${title.sub}）` : title.main, h('span', { class: 'mark', title: t('をまとめる') }, icon('sum', 18)))
   // 日・週・月・年・index：まとめる画面のまま、階層を移る
   const level = async (k: dates.Kind) => {
     let to: string = name, child: string | undefined
@@ -234,7 +234,10 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     else to = await near(app, key(), k)
     await app.jump(to, child, !child)
   }
+  // 見ていた画面と同じ見出しを、同じ場所に
+  const h1 = day ? h('div', { class: 'slot' }, dateHead(app, name, () => void level('week'))) : h('h1', null, title.main, title.sub && h('small', null, ` ${title.sub}`))
   const ai = day && iconButton('ai', t('AIで作る'), () => void app.go({ v: 'ai', name }))
+  const spot = () => ({ key: key(), top: read.scrollTop })
   const form = !app.phone && choice([{ v: 'side' as const, label: t('左右'), icon: 'side' as const }, { v: 'chat' as const, label: t('チャット'), icon: 'chat' as const }], app.settings.sum,
     async (v) => { await app.set({ sum: v }); await app.go({ v: 'sum', name, child: day ? undefined : key() }, { replace: true }) }, t('まとめる時'))
 
@@ -385,7 +388,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
     if (kept?.startsWith(`${name} `)) { const [, k, ...x] = kept.split(' '); const i = list.findIndex((y) => y.key === k); if (i >= 0) { at = i; area.value = x.join(' ') } }
     depth = here().at(-1)?.depth ?? 0
     }
-    write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, label, back, count, next), mine,
+    write2 = h('div', { class: 'writebar' }, h('div', { class: 'status' }, ai, label, back, count, next), mine,
       h('div', { class: 'bar' }, h('div', { class: 'field' }, dot, area), h('button', { type: 'button', class: 'send', 'aria-label': t('足す'), onclick: () => void add() }, icon('up'))))
     paint()
     repaint = paint
@@ -397,11 +400,11 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
 
   const el = side
     ? h('div', { class: 'screen sum' },
-      h('header', { class: 'top' }, layers(app, () => name, level), h1, h('span', { class: 'grow' }), form, ai, iconButton('done', `${t('終わる')}（Ctrl+Q）`, () => void finish())),
+      h('header', { class: 'top' }, layers(app, () => name, level), h('span', { class: 'steps still' }), h1, h('span', { class: 'grow' }), form, tools(app, () => name, 'sum', () => void finish())),
       h('main', { class: 'two', style: { gridTemplateColumns: `${app.settings.left}fr 1px ${1 - app.settings.left}fr` } },
-        h('section', { class: 'left', 'aria-label': t('もとの文') }, h('div', { class: 'status' }, label, back, count, next), read, more), split(app), write2))
+        h('section', { class: 'left', 'aria-label': t('もとの文') }, h('div', { class: 'status' }, ai, label, back, count, next), read, more), split(app), write2))
     : h('div', { class: 'screen sum chat' },
-      h('header', { class: 'top' }, iconButton('back', t('終わる'), () => void finish()), !app.phone && layers(app, () => name, level), h1, h('span', { class: 'grow' }), form, ai),
+      h('header', { class: 'top' }, app.phone ? backButton(app, () => void finish()) : [layers(app, () => name, level), h('span', { class: 'steps still' })], h1, h('span', { class: 'grow' }), form, tools(app, () => name, 'sum', () => void finish())),
       app.phone && second(layers(app, () => name, level)), h('main', { class: 'card' }, read, more), write2)
   // 窓の大きさが変わったら、まだ使っていない分だけ分け直す（スマホはキーボードで高さが変わるので、幅が変わった時だけ）
   let wide = 0, high = 0, again: ReturnType<typeof setTimeout> | undefined
@@ -429,7 +432,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
       status()
     }),
     flush: () => commit(),
-    spot: () => ({ key: key(), top: read.scrollTop }),
+    spot,
     child: () => (day ? undefined : list[at]?.key),
     close: () => { unfit(); size.disconnect(); clearTimeout(again); clearTimeout(timer); ed?.destroy() },
     shown() {
@@ -445,7 +448,7 @@ export async function sumView(app: App, p: Extract<Place, { v: 'sum' }>): Promis
         if (s?.key === key()) read.scrollTop = s.top
       })()
     },
-    key(e) { if (e.key === 'q' && (e.ctrlKey || e.metaKey)) { void finish(); return true } return false },
+    key(e) { if ((e.key === 'q' && (e.ctrlKey || e.metaKey)) || (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229)) { void finish(); return true } return false },
   }
 }
 /** 左右の幅を変える */

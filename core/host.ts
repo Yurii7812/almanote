@@ -43,6 +43,8 @@ export interface Host extends Files {
   /** 添付に置いて、付いた名前を返す */
   attach(name: string, data: Uint8Array): Promise<string>
   attachUrl(file: string): string
+  /** 添付の中身 */
+  attachment(file: string): Promise<Uint8Array>
   openAttachment(file: string): Promise<void>
   openUrl(url: string): Promise<void>
   copy(text: string): Promise<void>

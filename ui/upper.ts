@@ -5,7 +5,7 @@ import type { App, Place, View } from './app.ts'
 import { bullets, fromBody, toBody, type Bullets } from './bullets.ts'
 import { composer, filesOf } from './composer.ts'
 import { fill, h } from './dom.ts'
-import { iconButton, layers, second, steps, tools } from './head.ts'
+import { backButton, layers, second, steps, tools } from './head.ts'
 import { name as shown, short, t, weekday } from './lang.ts'
 import { body } from './render.ts'
 
@@ -20,13 +20,12 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
   app.remember(`last-${kind}`, name)
   await app.store.tidy(name)
   const nm = shown(name)
-  const sum = iconButton('sum', t('まとめる'), () => void app.go({ v: 'sum', name, child: p.focus }))
   const tabs = layers(app, () => name)
   const side = kind !== 'index' && steps(app, () => name).el
   const h1 = h('h1', null, nm.main, nm.sub && h('small', null, ` ${nm.sub}`))
   const top = app.phone
-    ? [h('header', { class: 'top' }, h1, h('span', { class: 'grow' }), sum, tools(app)), second(tabs, side)]
-    : h('header', { class: 'top' }, tabs, side, h1, h('span', { class: 'grow' }), sum, tools(app))
+    ? [h('header', { class: 'top' }, backButton(app, undefined, app.canBack), h1, h('span', { class: 'grow' }), tools(app, () => name)), second(tabs, side)]
+    : h('header', { class: 'top' }, tabs, side, h1, h('span', { class: 'grow' }), tools(app, () => name))
   const list = h('div', { class: 'sections' })
   const scroll = h('main', { class: 'scroll' }, h('div', { class: 'col' }, list))
   let raw: string | null = null
@@ -91,6 +90,6 @@ export async function upperView(app: App, p: Extract<Place, { v: 'upper' }>): Pr
     refresh: async () => { if (!edit) await draw() },
     flush: save,
     close: () => { clearTimeout(edit?.timer); edit?.b.destroy(); edit = undefined },
-    shown() { const s = p.spot as { top: number } | undefined; if (s) scroll.scrollTop = s.top; else if (p.focus) list.querySelector(`[data-name="${p.focus}"]`)?.scrollIntoView({ block: 'nearest' }) },
+    shown() { const s = p.spot as { top: number } | undefined; if (s) scroll.scrollTop = s.top; if (p.focus) list.querySelector(`[data-name="${p.focus}"]`)?.scrollIntoView({ block: 'nearest' }) },
   }
 }

@@ -9,7 +9,7 @@ import type { Change } from '../core/store.ts'
 import type { App, Place, View } from './app.ts'
 import { popup } from './day.ts'
 import { fill, h } from './dom.ts'
-import { iconButton } from './head.ts'
+import { backButton } from './head.ts'
 import { t } from './lang.ts'
 
 export const FIRST: Record<Manual, string> = { toc: tocManual, writing: writingManual }
@@ -37,7 +37,7 @@ export async function manualView(app: App, p: Extract<Place, { v: 'manual' }>): 
   await m.load()
   const leave = () => void app.back()
   return {
-    el: h('div', { class: 'screen' }, h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', { class: 'grow' }, p.m === 'toc' ? t('目次のマニュアル') : t('書き方のマニュアル')), m.reset), h('main', { class: 'manualbox' }, m.area)),
+    el: h('div', { class: 'screen' }, h('header', { class: 'top' }, backButton(app, leave), h('h1', { class: 'grow' }, p.m === 'toc' ? t('目次のマニュアル') : t('書き方のマニュアル')), m.reset), h('main', { class: 'manualbox' }, m.area)),
     flush: m.flush, key(e) { if (e.key === 'Escape') { leave(); return true } return false },
   }
 }
@@ -96,8 +96,7 @@ export async function aiView(app: App, p: Extract<Place, { v: 'ai' }>): Promise<
     app.phone && h('button', { type: 'button', class: 'linkbtn', onclick: () => void app.go({ v: 'manual', m: 'toc' }) }, t('目次のマニュアルを見る・直す')))
   const leave = () => void app.back()
   const el = h('div', { class: 'screen ai' },
-    app.phone ? h('header', { class: 'top' }, iconButton('back', t('戻る'), leave), h('h1', null, t('AIで目次を作る')))
-      : h('header', { class: 'top' }, h('h1', { class: 'grow' }, t('AIで目次を作る')), h('button', { type: 'button', class: 'btn', onclick: leave }, t('閉じる'))),
+    h('header', { class: 'top' }, backButton(app, leave), h('h1', null, t('AIで目次を作る'))),
     h('main', { class: app.phone ? 'scroll' : 'two' }, steps, !app.phone && h('section', { class: 'side' }, h('div', { class: 'ctxhead' }, h('span', { class: 'grow' }, t('目次のマニュアル')), m.reset), m.area)))
   el.addEventListener('paste', (e) => {
     if ((e.target as HTMLElement).closest('textarea')) return

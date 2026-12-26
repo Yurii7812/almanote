@@ -22,7 +22,7 @@ function sample(): Map<string, string> {
   return files
 }
 function pretend(real: Host): Host {
-  const files = sample(), shots = new Map<string, string>()
+  const files = sample(), shots = new Map<string, string>(), data = new Map<string, Uint8Array>()
   return {
     ...real,
     list: async () => [...files.keys()],
@@ -30,8 +30,8 @@ function pretend(real: Host): Host {
     write: async (n, text, was) => { if ((files.get(n) ?? null) !== was) return false; files.set(n, text); return true },
     onChange: () => {},
     state: async () => ({}), saveState: async () => {},
-    attach: async (n, d) => { shots.set(n, URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>]))); return n },
-    attachUrl: (f) => shots.get(f) ?? '', openAttachment: async () => {},
+    attach: async (n, d) => { let as = n; for (let i = 2; data.has(as); i++) as = n.replace(/(\.[^.]*)?$/, `-${i}$1`); data.set(as, d); shots.set(as, URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>]))); return as },
+    attachUrl: (f) => shots.get(f) ?? '', attachment: async (f) => data.get(f)!, openAttachment: async () => {},
     choosePlace: async () => false,
   }
 }
@@ -47,7 +47,7 @@ function steps(app: App): Step[] {
     { text: pc ? t('話が変わる時は、入力欄の左の線のアイコンか Ctrl+L で区切ります。') : t('話が変わる時は、入力欄の左の線のアイコンで区切ります。'), done: async () => (await said()).some((b) => b.kind === 'rule') },
     { text: t('右上の、本のアイコンを押してください。まとめる画面です。'), done: () => at('sum') === today },
     { text: pc ? t('左を読みながら、右に短く一言で書いてください。') : t('上を読みながら、下に短く一言で書いてください。'), done: async () => doc.parse(await app.store.lines(today) ?? []).items.some((x) => filled(x.text)) },
-    { text: pc ? t('終わったら、右上のチェックで戻ります。') : t('終わったら、左上の「＜」で戻ります。'), done: () => at('day') !== undefined },
+    { text: t('終わったら、同じアイコンをもう一度押すと戻ります。'), done: () => at('day') !== undefined },
     { text: t('上の「週」を押してください。日 → 週 → 月 → 年 と、上へ行くほど短くなります。'), done: () => at('upper') === week },
     { text: t('ここでも、同じアイコンでまとめます。その日の結論を1行書いてください。'), done: async () => { const l = await app.store.lines(week) ?? []; return doc.sections(l).some((s) => doc.sectionBody(l, s.name).some(filled)) } },
     { text: pc ? t('「日」に戻って、前に書いた吹き出しに重ねると出る矢印で、返事をしてみてください。') : t('「日」に戻って、前に書いた吹き出しを左へなでて、返事をしてみてください。'), done: async () => (await said()).some((b) => b.kind === 'bubble' && b.quote) },
