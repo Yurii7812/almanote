@@ -31,7 +31,7 @@ const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■�
 
 /** 行が文の途中で切れているか。短い言葉を並べた行は、つながない */
 const continues = (para: string, last: string, next: string): boolean =>
-  /[。？！、]$/.test(para) || [...para].length >= 25 || NEXT.test(next) ||
+  /[。？！、]$/.test(para) || NEXT.test(next) ||
   ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)) || ([...last].length >= 12 && ENDING.test(last))
 
 /** 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように） */
@@ -51,7 +51,7 @@ export function joinLines(s: string): string {
   return out.join('\n')
 }
 
-/** 文の終わりで、90字たまった時か、40字たまって話が変わる時に空行 */
+/** 文の終わりで、60字たまった時か、40字たまって話が変わる時に空行 */
 function splitPara(s: string): string {
   let out = '', length = 0
   for (let i = 0; i < s.length;) {
@@ -61,8 +61,8 @@ function splitPara(s: string): string {
     if (!'。？！'.includes(c)) continue
     let next = i
     while (s[next] === ' ' || s[next] === '　') next++
-    if (s.length - next < 10 || '。？！」』）'.includes(s[next])) continue
-    if (length >= 90 || (length >= 40 && TOPIC.some((t) => s.startsWith(t, next)))) { out += '\n\n'; length = 0; i = next }
+    if (s.length - next < 10 || '。？！」』）'.includes(s[next]) || ['という', 'っていう', 'って'].some((t) => s.startsWith(t, next))) continue
+    if (length >= 60 || (length >= 40 && TOPIC.some((t) => s.startsWith(t, next)))) { out += '\n\n'; length = 0; i = next }
   }
   return out
 }
