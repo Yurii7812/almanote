@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         return try {
             val p = u.pathSegments
             if (p.size == 2 && p[0] == "attachments") WebResourceResponse(mime(p[1]), null, vault.attachment(p[1]).inputStream())
+            else if (p.size == 2 && p[0] == "punct") WebResourceResponse("application/octet-stream", null, assets.open("punct/${p[1]}"))
             else if (p.size == 1) WebResourceResponse(when (p[0].substringAfterLast('.')) { "html" -> "text/html"; "js" -> "text/javascript"; "css" -> "text/css"; else -> "text/plain" }, "utf-8", assets.open(p[0]))
             else none
         } catch (_: Exception) { none }

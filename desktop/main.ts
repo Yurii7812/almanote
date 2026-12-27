@@ -8,6 +8,7 @@ import { Config } from './config.ts'
 import { Vault } from './files.ts'
 import { SyncServer } from './sync.ts'
 import * as phone from './phone.ts'
+import { punct } from './punct.ts'
 import * as update from './update.ts'
 
 app.setName('almanote-app')
@@ -51,6 +52,7 @@ const host = {
   openUrl: async (u: string) => { if (/^(https?|mailto):/i.test(u)) await shell.openExternal(u) },
   copy: (t: string) => clipboard.writeText(t),
   paste: () => clipboard.readText(),
+  punct,
   manual: (m: Manual) => config.manual(m),
   saveManual: (m: Manual, t: string | null) => config.saveManual(m, t),
   place: () => short(vault.dir),

@@ -10,6 +10,8 @@ export interface Settings {
   vim: boolean
   lines: number
   wrap: boolean
+  /** 句読点の足りない長い行に、、。？を足す */
+  punct: boolean
   /** チャットで、前の日も続けて見せるか */
   before: boolean
   /** Ctrl＋矢印で、上下の階層・前後の日付へ動く */
@@ -18,7 +20,7 @@ export interface Settings {
   ai: string // 目次を頼む AI
 }
 export const DEFAULTS: Settings = {
-  lang: 'ja', size: 'medium', theme: 'system', time: true, write: 'chat', sum: 'side', vim: false, lines: 30, wrap: true, before: true, arrows: true, left: 0.5, ai: '',
+  lang: 'ja', size: 'medium', theme: 'system', time: true, write: 'chat', sum: 'side', vim: false, lines: 30, wrap: true, punct: true, before: true, arrows: true, left: 0.5, ai: '',
 }
 export type Manual = 'toc' | 'writing'
 /** PC と合わせているスマホ */
@@ -49,6 +51,8 @@ export interface Host extends Files {
   replace(file: string, data: Uint8Array, was: string): Promise<boolean>
   openAttachment(file: string): Promise<void>
   openUrl(url: string): Promise<void>
+  /** 句読点の足りない行に足す */
+  punct?(text: string): Promise<string>
   copy(text: string): Promise<void>
   paste(): Promise<string>
   manual(m: Manual): Promise<string | null>

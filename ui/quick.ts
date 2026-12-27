@@ -6,7 +6,7 @@ import { t } from './lang.ts'
 
 type Flag = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]
 export function quick(app: App, near?: HTMLElement): void {
-  const items: [Flag, string][] = [['before', t('前の日も続けて見せる')], ['time', t('書いた時刻')], ['wrap', t('話した言葉の改行')]]
+  const items: [Flag, string][] = [['before', t('前の日も続けて見せる')], ['time', t('書いた時刻')], ['wrap', t('話した言葉の改行')], ['punct', t('句読点を足す')]]
   if (app.host.platform !== 'android') items.push(['arrows', t('Ctrl＋矢印で移動')])
   const before = app.settings.before
   const close = () => { if (d.open) d.close() }

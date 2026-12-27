@@ -1,5 +1,7 @@
 // スマホの側の Host。頼みは Native.call に渡し、答えは host.done で返ってくる
 import type { Host } from '../core/host.ts'
+import { load } from '../core/punct-load.ts'
+import type { Punctuator } from '../core/punct.ts'
 import type { Side } from '../core/sync.ts'
 declare const Native: { call(id: number, name: string, args: string): void; dark(): boolean }
 
@@ -22,7 +24,17 @@ const base64 = (d: Uint8Array) => new Promise<string>((ok, no) => {
 const PART = 768 * 1024
 const bytes = (s: unknown) => Uint8Array.from(atob(s as string), (c) => c.charCodeAt(0))
 const ask = <T>(name: string, ...a: unknown[]) => call(name, ...a) as Promise<T>
+// 句読点を足す。モデルは最初に使う時に読む
+let model: Promise<Punctuator> | undefined
+const get = async (f: string) => { const r = await fetch(`/punct/${f}`); if (!r.ok) throw new Error(`${f} がありません`); return new Uint8Array(await r.arrayBuffer()) }
+async function punct(text: string): Promise<string> {
+  model ??= Promise.all([get('model.onnx'), get('vocab.tsv'), get('ort.wasm')]).then(([m, v, w]) => load(m, new TextDecoder().decode(v), w))
+  model.catch(() => { model = undefined })
+  return (await model).add(text)
+}
+
 const host = {
+  punct,
   platform: 'android',
   ...Object.fromEntries(NAMES.map((n) => [n, (...a: unknown[]) => call(n, ...a)])),
   async attach(name: string, data: Uint8Array) {

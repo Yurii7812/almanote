@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 mkdirSync('dist', { recursive: true })
 const o = { bundle: true, logLevel: 'warning', target: 'es2023', sourcemap: true }
 await Promise.all([
@@ -21,3 +22,13 @@ await build({ ...o, sourcemap: false, target: 'es2022', entryPoints: ['android/h
 copyFileSync('dist/ui.js', `${A}/ui.js`)
 copyFileSync('dist/style.css', `${A}/style.css`)
 writeFileSync(`${A}/index.html`, readFileSync('ui/index.html', 'utf8').replace('<script src="ui.js">', '<script src="host.js"></script><script src="ui.js">'))
+
+// 句読点のモデルと実行の部品。モデルは node tools/model.mjs で取ってくる
+if (existsSync('assets/punct/model.onnx')) {
+  const wasm = createRequire(import.meta.url).resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm')
+  for (const dir of ['dist/punct', `${A}/punct`]) {
+    mkdirSync(dir, { recursive: true })
+    for (const f of ['model.onnx', 'vocab.tsv']) copyFileSync(`assets/punct/${f}`, `${dir}/${f}`)
+    copyFileSync(wasm, `${dir}/ort.wasm`)
+  }
+} else console.warn('句読点のモデルがありません（node tools/model.mjs）')

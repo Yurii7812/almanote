@@ -6,7 +6,7 @@ const IDEAL = 22, MAX = 32
 export const LONG = 40 // これを超える行だけ
 const END = /(かも|かな|だよね|よね|ちゃうね|だね|だろう|っていう話|でいい|感じ|しれない|書かない|する|です|ます|だ|た)$/
 const MID = /(けど|けれど|から|ので|なくても|ても|って|のは|たら|し|うーん)$/
-const HEAD = /^(うーん|でも|ただ|だから|そして|あくまで|どうだろう|つまり|そういえば|そういうのは|まあ|あと|それで|じゃあ)/
+const HEAD = /^(うーん|でも|ただ|だから|そして|あくまで|どうだろう|つまり|そういえば|そういうのは|まあ|あと|それで|じゃあ|それと|それから|ところで|次に|さて|ちなみに)/
 const WORDS = /うーん|どうだろう|でも(?=[^、。])|ただ(?=[^のでい])|だから|そして|あくまで|つまり|そういえば|そういうのは|じゃあ/g
 const len = (s: string) => [...s].length
 
@@ -55,13 +55,14 @@ export function wrapLine(t: string): string[] {
   for (let j = n; j > 0; j = best[j][1]) out.unshift(c.slice(best[j][1], j).join(''))
   return out
 }
-/** 改行した行の間に、空行を入れる。言い出しの言葉の前と、文が終わって何行か続いた所 */
+/** 改行した行の間に、空行を入れる。言い出しの言葉の前と、文が終わって何行か続いた所。短い締めの一言は切り離さない */
 export function space(l: string[]): string[] {
   const out = l.slice(0, 1)
   let n = 1
   for (let i = 1; i < l.length; i++) {
     const a = l[i - 1]
-    if ((n >= 2 && HEAD.test(l[i])) || (n >= 3 && (END.test(a) || /[。？]$/.test(a))) || (n >= 5 && MID.test(a))) { out.push(''); n = 0 }
+    const tail = len(l.slice(i).join('')) < 15
+    if ((n >= 2 && HEAD.test(l[i])) || (!tail && ((n >= 3 && (END.test(a) || /[。？]$/.test(a))) || (n >= 5 && MID.test(a))))) { out.push(''); n = 0 }
     out.push(l[i])
     n++
   }

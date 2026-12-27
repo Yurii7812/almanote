@@ -160,7 +160,8 @@ test('ページ：長い文を貼ると改行し、1回戻すと元の1行', asy
   const paste = () => r.page.evaluate((x) => { const d = new DataTransfer(); d.setData('text/plain', x); document.querySelector('.cm-content')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, long)
   await paste()
   const body = () => plain(read(r, today)).split('# ジャーナル\n')[1]
-  await expect.poll(() => body().replaceAll('\n', '')).toContain(long)
+  await expect.poll(() => body().replace(/[\n、。]/g, ''), { timeout: 15000 }).toContain(long) // 文字は1つも変えない。句読点は後から足すので、待つ
+  await expect.poll(body).toContain('。')
   expect(body()).not.toContain(long)
   await r.page.keyboard.press('Control+z')
   await expect.poll(body).toContain(long)

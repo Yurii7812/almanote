@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: node tools/model.mjs
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -87,6 +88,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
+      - run: node tools/model.mjs
       - name: 組み立てて署名する
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}

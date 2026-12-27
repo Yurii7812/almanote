@@ -36,7 +36,8 @@ export async function settingsView(app: App, p: Extract<Place, { v: 'settings' }
     !app.phone && pick(t('まとめる時'), 'sum', [['side', t('左右')], ['chat', t('チャット')]]),
     !app.phone && pick(t('ページでVimのキーを使う'), 'vim', on(t('使う'), t('使わない'))),
     !app.phone && pick(t('Ctrl＋矢印で移動'), 'arrows', on(t('使う'), t('使わない'))),
-    pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない')))]
+    pick(t('話した言葉の改行'), 'wrap', on(t('自動'), t('しない'))),
+    pick(t('句読点を足す'), 'punct', on(t('自動'), t('しない')))]
   const pc = app.sync?.status
   const where = [h2(t('置き場所と同期')),
     act(t('置き場所'), place, async () => { if (await app.host.choosePlace()) { app.toast(t('置き場所を変えました。前の中身は、前の所にそのままあります')); await app.today() } }),
