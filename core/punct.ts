@@ -4,7 +4,7 @@
 /** ids（<s> … </s>）から、トークンごとの 5 クラスの値を返す */
 export type Infer = (ids: number[]) => Promise<ArrayLike<number>>
 
-const LABELS = ['', '、', '。', '？', '！']
+const LABELS = ['', '、', '。', '。', '！'] // ？は勝手に付けない。疑問と見た所も。
 const MARKS = '。、！？!?…,.，．'
 const COMMA_MIN = 0.5
 const CHUNK = 400
