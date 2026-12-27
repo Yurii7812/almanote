@@ -52,7 +52,7 @@ export interface Host extends Files {
   openAttachment(file: string): Promise<void>
   openUrl(url: string): Promise<void>
   /** 句読点の足りない行に足す */
-  punct?(text: string): Promise<string>
+  punct?(text: string, breaks?: boolean): Promise<string>
   copy(text: string): Promise<void>
   paste(): Promise<string>
   manual(m: Manual): Promise<string | null>

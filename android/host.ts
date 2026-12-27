@@ -27,10 +27,10 @@ const ask = <T>(name: string, ...a: unknown[]) => call(name, ...a) as Promise<T>
 // 句読点を足す。モデルは最初に使う時に読む
 let model: Promise<Punctuator> | undefined
 const get = async (f: string) => { const r = await fetch(`/punct/${f}`); if (!r.ok) throw new Error(`${f} がありません`); return new Uint8Array(await r.arrayBuffer()) }
-async function punct(text: string): Promise<string> {
+async function punct(text: string, breaks?: boolean): Promise<string> {
   model ??= Promise.all([get('model.onnx'), get('vocab.tsv'), get('ort.wasm')]).then(([m, v, w]) => load(m, new TextDecoder().decode(v), w))
   model.catch(() => { model = undefined })
-  return (await model).add(text)
+  return (await model).add(text, breaks)
 }
 
 const host = {

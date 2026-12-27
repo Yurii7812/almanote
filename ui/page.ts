@@ -8,7 +8,7 @@ import * as doc from '../core/doc.ts'
 import { mergeFile } from '../core/merge.ts'
 import * as stamp from '../core/stamp.ts'
 import { filled, toLines, toText } from '../core/text.ts'
-import { needs } from '../core/punct.ts'
+import { joinLines, splitLines, wanting } from '../core/punct.ts'
 import { wrap } from '../core/wrap.ts'
 import { annotations, plan, rows, setNotes, type Row } from './annot.ts'
 import type { App, View } from './app.ts'
@@ -112,15 +112,17 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
     if (j < 0 || from <= j + doc.JOURNAL.length || /^[ \t]*(?:[-*+>#|]|\d+[.)] )/.test(l.text)) return false
     const old = text.replace(/\r\n?/g, '\n')
     const shape = (s: string) => app.settings.wrap ? wrap(s) : s
-    const punct = app.settings.punct && !!app.host.punct && old.split('\n').some(needs)
-    const next = shape(old)
+    const tool = app.settings.punct && !!app.host.punct
+    const punct = tool && wanting(old, app.settings.wrap)
+    // 句読点は足りているが改行し過ぎの時は、つないで空行で分けるだけ
+    const next = tool && app.settings.wrap && old.length > 40 && joinLines(old) !== old ? splitLines(joinLines(old)) : shape(old)
     if (!punct && next === old) return false
     const put = (a: number, b: number, insert: string) => view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, scrollIntoView: true, userEvent: 'input.paste', annotations: isolateHistory.of('full') })
     put(from, to, old)
     if (!punct) { put(from, from + old.length, next); return true }
     // 句読点は後から。その間に直されていたら、触らない
     void app.punct(old).then((dotted) => {
-      const out = shape(dotted)
+      const out = dotted ?? shape(old)
       if (out !== old && view.state.sliceDoc(from, from + old.length) === old) put(from, from + old.length, out)
     })
     return true

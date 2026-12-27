@@ -21,6 +21,56 @@ export function needs(line: string): boolean {
 export const fullWidth = (s: string): string =>
   s.replace(/(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+/g, (q) => '？'.repeat(q.length))
 
+// 改行・空行。almanote.nvim の tools/punct.py・スマホの句読点アプリと同じ決まり
+const CONT = /([てでがをにはともへやのしば、。？！]|から|ので|けど|のに|たら|なら|って)$/
+const NOUN = /(こと|もの)$/
+const ENDING = /(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$/
+const NEXT = /^(けど|だけど|ので|のに|って|んだ|んで|です|ます)/
+const TOPIC = ['それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ', '午前中は', '午後は', '夕方', '夜は', '帰りに']
+const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■□●○◆◇※①-⑨]/.test(l.trimStart())
+
+/** 行が文の途中で切れているか。短い言葉を並べた行は、つながない */
+const continues = (para: string, last: string, next: string): boolean =>
+  /[。？！、]$/.test(para) || [...para].length >= 25 || NEXT.test(next) ||
+  ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)) || ([...last].length >= 12 && ENDING.test(last))
+
+/** 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように） */
+export function joinLines(s: string): string {
+  const out: string[] = []
+  let para: string | undefined, last = '', gap = 0
+  for (const l of s.split('\n')) {
+    const t = l.trim()
+    if (!t) { gap++; continue }
+    if (para !== undefined && prose(l) && continues(para, last, t)) { para += t; last = t; gap = 0; continue }
+    if (para !== undefined) out.push(para)
+    for (; gap > 0; gap--) if (!out.length || out[out.length - 1]) out.push('')
+    if (prose(l)) { para = l.trimEnd(); last = t } else { para = undefined; out.push(l) }
+  }
+  if (para !== undefined) out.push(para)
+  for (; gap > 0; gap--) out.push('')
+  return out.join('\n')
+}
+
+/** 文の終わりで、90字たまった時か、40字たまって話が変わる時に空行 */
+function splitPara(s: string): string {
+  let out = '', length = 0
+  for (let i = 0; i < s.length;) {
+    const c = s[i++]
+    out += c
+    length++
+    if (!'。？！'.includes(c)) continue
+    let next = i
+    while (s[next] === ' ' || s[next] === '　') next++
+    if (s.length - next < 10 || '。？！」』）'.includes(s[next])) continue
+    if (length >= 90 || (length >= 40 && TOPIC.some((t) => s.startsWith(t, next)))) { out += '\n\n'; length = 0; i = next }
+  }
+  return out
+}
+export const splitLines = (s: string): string => s.split('\n').map((l) => prose(l) ? splitPara(l) : l).join('\n')
+
+/** 句読点の道具を動かすか。改行も整える時は、つないでから調べる */
+export const wanting = (text: string, breaks: boolean): boolean => (breaks ? joinLines(text) : text).split('\n').some(needs)
+
 export class Punctuator {
   private ids = new Map<string, number>()
   private scores: number[] = []
@@ -114,9 +164,9 @@ export class Punctuator {
   }
 
   /** 足りない行だけに足す */
-  async add(text: string): Promise<string> {
-    const lines = text.split('\n')
+  async add(text: string, breaks = false): Promise<string> {
+    const lines = (breaks ? joinLines(text) : text).split('\n')
     for (let i = 0; i < lines.length; i++) if (needs(lines[i])) lines[i] = await this.line(lines[i])
-    return lines.join('\n')
+    return breaks ? splitLines(lines.join('\n')) : lines.join('\n')
   }
 }

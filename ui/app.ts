@@ -4,7 +4,7 @@ import { DEFAULTS, type Host, type Settings } from '../core/host.ts'
 import * as J from '../core/journal.ts'
 import { stampNow } from '../core/dates.ts'
 import { Store, type Change } from '../core/store.ts'
-import { needs } from '../core/punct.ts'
+import { wanting } from '../core/punct.ts'
 import { wrap } from '../core/wrap.ts'
 import { fill, h } from './dom.ts'
 import { setLang, t } from './lang.ts'
@@ -229,11 +229,11 @@ export class App {
   }
 
   // ---- 書く ----
-  /** 句読点が足りなければ足す。失敗したり、長くかかる時は、そのまま */
-  async punct(text: string): Promise<string> {
-    if (!this.settings.punct || !this.host.punct || !text.split('\n').some(needs)) return text
-    const wait = new Promise<string>((ok) => setTimeout(() => ok(text), 8000))
-    try { return await Promise.race([this.host.punct(text), wait]) } catch (e) { console.error(e); return text }
+  /** 句読点が足りなければ足す（改行も整える設定なら、改行と空行もここで決まる）。失敗したり、長くかかる時は undefined */
+  async punct(text: string): Promise<string | undefined> {
+    if (!this.settings.punct || !this.host.punct || !wanting(text, this.settings.wrap)) return
+    const wait = new Promise<undefined>((ok) => setTimeout(() => ok(undefined), 8000))
+    try { return await Promise.race([this.host.punct(text, this.settings.wrap), wait]) } catch (e) { console.error(e) }
   }
 
   /** 今日の一番下に入れる。見ている画面は動かさない */
@@ -241,7 +241,7 @@ export class App {
     if (!/\S/.test(text)) return
     const now = stampNow(), name = this.writing, r = this.reply
     const dotted = await this.punct(text)
-    const wrapped = this.settings.wrap ? wrap(dotted) : dotted
+    const wrapped = dotted ?? (this.settings.wrap ? wrap(text) : text)
     let link = ''
     if (r) {
       let id = r.id
@@ -265,7 +265,7 @@ export class App {
     await this.store.editDay(name, (e) => J.append(e, link + wrapped, now))
     this.setReply(undefined)
     this.changed()
-    if (wrapped !== text) this.toast(dotted === text ? t('読みやすい所で改行しました') : t('読みやすく整えました'), t('戻す'), async () => {
+    if (wrapped !== text) this.toast(dotted === undefined ? t('読みやすい所で改行しました') : t('読みやすく整えました'), t('戻す'), async () => {
       await this.store.editDay(name, (e) => {
         // 今入れた分をそのまま探して、元の行に戻す。その後に直されていたら触らない
         const want = (link + wrapped).trim().split('\n')
