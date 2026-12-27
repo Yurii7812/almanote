@@ -33,14 +33,14 @@ const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■�
 const continues = (last: string, next: string): boolean =>
   !/[。？！]$/.test(last) && (last.endsWith('、') || NEXT.test(next) || ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)))
 
-/** 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように） */
+/** 1回だけの改行は気にせずつなぐ（短い単語の並びは残す）。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように） */
 export function joinLines(s: string): string {
   const out: string[] = []
   let para: string | undefined, last = '', gap = 0
   for (const l of s.split('\n')) {
     const t = l.trim()
     if (!t) { gap++; continue }
-    if (para !== undefined && prose(l) && continues(last, t)) { para += t; last = t; gap = 0; continue }
+    if (para !== undefined && prose(l) && (continues(last, t) || (!gap && Math.min([...last].length, [...t].length) >= 6))) { para += t; last = t; gap = 0; continue }
     if (para !== undefined) out.push(para)
     for (; gap > 0; gap--) if (!out.length || out[out.length - 1]) out.push('')
     if (prose(l)) { para = l.trimEnd(); last = t } else { para = undefined; out.push(l) }
@@ -50,28 +50,9 @@ export function joinLines(s: string): string {
   return out.join('\n')
 }
 
-/** 段落は、短文（150字まで）35字・中文（400字まで）60字・長文100字たまった文の終わりで区切る。残りが半分に満たなければ区切らない */
-function splitPara(s: string): string {
-  let out = '', length = 0
-  const size = [...s].length, limit = size <= 150 ? 35 : size <= 400 ? 60 : 100
-  for (let i = 0; i < s.length;) {
-    const c = s[i++]
-    out += c
-    length++
-    if (!'。？！'.includes(c)) continue
-    let next = i
-    while (s[next] === ' ' || s[next] === '　') next++
-    if (s.length - next < Math.max(10, limit >> 1) || '。？！」』）'.includes(s[next]) || ['という', 'っていう', 'って'].some((t) => s.startsWith(t, next))) continue
-    if (length >= limit) { out += '\n\n'; length = 0; i = next }
-  }
-  return out
-}
-/** 行を並べたメモの中の長い行は、文ごとに改行。前後が空行のひと続きの文章は、段落に分ける */
-export const splitLines = (s: string): string => s.split('\n').map((l, i, all) => {
-  if (!prose(l)) return l
-  if (!all[i - 1]?.trim() && !all[i + 1]?.trim()) return splitPara(l)
-  return [...l].length > 60 ? l.replace(/([。？！])(?![。？！」』）]|という|って|$)[ 　]*/g, '$1\n') : l
-}).join('\n')
+/** 1文を1行に */
+export const splitLines = (s: string): string =>
+  s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
 /** 句読点の道具を動かすか。改行も整える時は、つないでから調べる */
 export const wanting = (text: string, breaks: boolean): boolean => (breaks ? joinLines(text) : text).split('\n').some(needs)

@@ -1,4 +1,4 @@
-// 句読点の無い長い文を送ると、、。と改行が入り、「戻す」で打ったとおりになる
+// 句読点の無い長い文を送ると、、。が付いて1文ずつの行になり、「戻す」で打ったとおりになる
 import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { plain, read, start, today } from './helper.ts'
@@ -14,7 +14,7 @@ test('送る時に句読点を足し、戻せる', async () => {
   await expect.poll(() => plain(read(r, today)), { timeout: 15000 }).toContain('でも')
   const got = plain(read(r, today))
   expect(got).toContain('座れなかった。')
-  expect(got).toContain('\n\nでも')
+  expect(got).toContain('座れなかった。\nでも')
   await r.page.getByRole('button', { name: '戻す' }).click()
   await expect.poll(() => plain(read(r, today))).toContain(TALK)
   expect(r.errors).toEqual([])

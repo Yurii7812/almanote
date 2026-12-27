@@ -114,8 +114,9 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
     const shape = (s: string) => app.settings.wrap ? wrap(s) : s
     const tool = app.settings.punct && !!app.host.punct
     const punct = tool && wanting(old, app.settings.wrap)
-    // 句読点は足りているが改行し過ぎの時は、つないで空行で分けるだけ
-    const next = tool && app.settings.wrap && old.length > 40 && joinLines(old) !== old ? splitLines(joinLines(old)) : shape(old)
+    // 句読点は足りていれば、1文1行に整えるだけ
+    const tidied = tool && app.settings.wrap && old.length > 40 ? splitLines(joinLines(old)) : old
+    const next = tidied !== old ? tidied : shape(old)
     if (!punct && next === old) return false
     const put = (a: number, b: number, insert: string) => view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, scrollIntoView: true, userEvent: 'input.paste', annotations: isolateHistory.of('full') })
     put(from, to, old)
