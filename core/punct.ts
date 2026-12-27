@@ -24,16 +24,14 @@ export const fullWidth = (s: string): string =>
   s.replace(/(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+/g, (q) => '？'.repeat(q.length))
 
 // 改行・空行。almanote.nvim の tools/punct.py・スマホの句読点アプリと同じ決まり
-const CONT = /([てでがをにはともへやのしばず、。？！]|から|ので|けど|のに|たら|なら|って)$/
-const NOUN = /(こと|もの)$/
-const ENDING = /(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$/
+const CONT = /([てでがをにはともへやのしばず、]|から|ので|けど|のに|たら|なら|って)$/
+const NOUN = /(こと|もの|かも)$/
 const NEXT = /^(けど|だけど|ので|のに|って|んだ|んで|です|ます)/
 const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■□●○◆◇※①-⑨]/.test(l.trimStart())
 
-/** 行が文の途中で切れているか。短い言葉を並べた行は、つながない */
-const continues = (para: string, last: string, next: string): boolean =>
-  /[。？！、]$/.test(para) || NEXT.test(next) ||
-  ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)) || ([...last].length >= 12 && ENDING.test(last))
+/** 行が文の途中で切れているか。「。？！」で終わる行と、短い言葉を並べた行は、つながない */
+const continues = (last: string, next: string): boolean =>
+  !/[。？！]$/.test(last) && (last.endsWith('、') || NEXT.test(next) || ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)))
 
 /** 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように） */
 export function joinLines(s: string): string {
@@ -42,7 +40,7 @@ export function joinLines(s: string): string {
   for (const l of s.split('\n')) {
     const t = l.trim()
     if (!t) { gap++; continue }
-    if (para !== undefined && prose(l) && continues(para, last, t)) { para += t; last = t; gap = 0; continue }
+    if (para !== undefined && prose(l) && continues(last, t)) { para += t; last = t; gap = 0; continue }
     if (para !== undefined) out.push(para)
     for (; gap > 0; gap--) if (!out.length || out[out.length - 1]) out.push('')
     if (prose(l)) { para = l.trimEnd(); last = t } else { para = undefined; out.push(l) }
@@ -68,7 +66,12 @@ function splitPara(s: string): string {
   }
   return out
 }
-export const splitLines = (s: string): string => s.split('\n').map((l) => prose(l) ? splitPara(l) : l).join('\n')
+/** 行を並べたメモの中の長い行は、文ごとに改行。前後が空行のひと続きの文章は、段落に分ける */
+export const splitLines = (s: string): string => s.split('\n').map((l, i, all) => {
+  if (!prose(l)) return l
+  if (!all[i - 1]?.trim() && !all[i + 1]?.trim()) return splitPara(l)
+  return [...l].length > 60 ? l.replace(/([。？！])(?![。？！」』）]|という|って|$)[ 　]*/g, '$1\n') : l
+}).join('\n')
 
 /** 句読点の道具を動かすか。改行も整える時は、つないでから調べる */
 export const wanting = (text: string, breaks: boolean): boolean => (breaks ? joinLines(text) : text).split('\n').some(needs)
