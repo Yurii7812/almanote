@@ -50,10 +50,10 @@ export function joinLines(s: string): string {
   return out.join('\n')
 }
 
-/** 文の終わりで、40字（200字を超える長文は60字）たまったら空行 */
+/** 段落は、短文（150字まで）35字・中文（400字まで）60字・長文100字たまった文の終わりで区切る。残りが半分に満たなければ区切らない */
 function splitPara(s: string): string {
   let out = '', length = 0
-  const limit = [...s].length > 200 ? 60 : 40
+  const size = [...s].length, limit = size <= 150 ? 35 : size <= 400 ? 60 : 100
   for (let i = 0; i < s.length;) {
     const c = s[i++]
     out += c
@@ -61,7 +61,7 @@ function splitPara(s: string): string {
     if (!'。？！'.includes(c)) continue
     let next = i
     while (s[next] === ' ' || s[next] === '　') next++
-    if (s.length - next < 10 || '。？！」』）'.includes(s[next]) || ['という', 'っていう', 'って'].some((t) => s.startsWith(t, next))) continue
+    if (s.length - next < Math.max(10, limit >> 1) || '。？！」』）'.includes(s[next]) || ['という', 'っていう', 'って'].some((t) => s.startsWith(t, next))) continue
     if (length >= limit) { out += '\n\n'; length = 0; i = next }
   }
   return out
