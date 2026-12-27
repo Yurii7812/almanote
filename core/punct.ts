@@ -26,7 +26,6 @@ const CONT = /([てでがをにはともへやのしば、。？！]|から|の�
 const NOUN = /(こと|もの)$/
 const ENDING = /(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$/
 const NEXT = /^(けど|だけど|ので|のに|って|んだ|んで|です|ます)/
-const TOPIC = ['それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ', '午前中は', '午後は', '夕方', '夜は', '帰りに']
 const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■□●○◆◇※①-⑨]/.test(l.trimStart())
 
 /** 行が文の途中で切れているか。短い言葉を並べた行は、つながない */
@@ -51,9 +50,10 @@ export function joinLines(s: string): string {
   return out.join('\n')
 }
 
-/** 文の終わりで、60字たまった時か、40字たまって話が変わる時に空行 */
+/** 文の終わりで、40字（200字を超える長文は60字）たまったら空行 */
 function splitPara(s: string): string {
   let out = '', length = 0
+  const limit = [...s].length > 200 ? 60 : 40
   for (let i = 0; i < s.length;) {
     const c = s[i++]
     out += c
@@ -62,7 +62,7 @@ function splitPara(s: string): string {
     let next = i
     while (s[next] === ' ' || s[next] === '　') next++
     if (s.length - next < 10 || '。？！」』）'.includes(s[next]) || ['という', 'っていう', 'って'].some((t) => s.startsWith(t, next))) continue
-    if (length >= 60 || (length >= 40 && TOPIC.some((t) => s.startsWith(t, next)))) { out += '\n\n'; length = 0; i = next }
+    if (length >= limit) { out += '\n\n'; length = 0; i = next }
   }
   return out
 }
