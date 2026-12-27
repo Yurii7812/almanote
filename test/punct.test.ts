@@ -45,12 +45,14 @@ test.skipIf(!ready)('参照実装と同じ結果になる', async () => {
   for (const [s, w] of CASES) expect(await p.line(s)).toBe(w)
 })
 
-test('足すのは、長くて句読点の無い行だけ', () => {
+test('足すのは、句読点の足りない行だけ', () => {
   const long = '今日は朝から雨が降ってたから駅まで歩くのやめてバスに乗ったんだけどかなり混んでて座れなかった'
   expect(needs(long)).toBe(true)
   expect(needs('短い行')).toBe(false)
   expect(needs('- ' + long)).toBe(false)
-  expect(needs(long.replace('から', 'から。').replace('けど', 'けど、'))).toBe(false)
+  expect(needs(long.replace('から', 'から。').replace('けど', 'けど、') + '。')).toBe(false)
+  expect(needs('今日の目次が表示される感じ')).toBe(true)
+  expect(needs('今日の目次が表示される感じ。')).toBe(false)
 })
 
 test.skipIf(!ready)('元の字は変えない（日本語の後の ? だけ全角）', async () => {

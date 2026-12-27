@@ -11,18 +11,20 @@ const CHUNK = 400
 const JA = /[ぁ-んァ-ヶ一-龠]/
 const SKIP = /^[ \t]*(\[|!\[|https?:|[|<>`]|\d+[.)] |[-*+#] )|https?:\/\/|\]\(/
 
-/** 40 字を超える日本語の行で、句読点がほとんど無い時だけ */
+/** 8 字以上の文で、行の終わりに句読点が無いか、30 字を超えて句読点の無い所がある */
 export function needs(line: string): boolean {
-  const n = [...line].length
-  if (n <= 40 || !JA.test(line) || SKIP.test(line)) return false
-  return n / ([...line].filter((c) => MARKS.includes(c)).length + 1) > 30
+  const c = [...line.trim()]
+  if (c.length < 8 || !prose(line.trim())) return false
+  let run = 0, longest = 0
+  for (const x of c) { run = MARKS.includes(x) ? 0 : run + 1; longest = Math.max(longest, run) }
+  return !MARKS.includes(c[c.length - 1]) || longest > 30
 }
 
 export const fullWidth = (s: string): string =>
   s.replace(/(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+/g, (q) => '？'.repeat(q.length))
 
 // 改行・空行。almanote.nvim の tools/punct.py・スマホの句読点アプリと同じ決まり
-const CONT = /([てでがをにはともへやのしば、。？！]|から|ので|けど|のに|たら|なら|って)$/
+const CONT = /([てでがをにはともへやのしばず、。？！]|から|ので|けど|のに|たら|なら|って)$/
 const NOUN = /(こと|もの)$/
 const ENDING = /(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$/
 const NEXT = /^(けど|だけど|ので|のに|って|んだ|んで|です|ます)/
