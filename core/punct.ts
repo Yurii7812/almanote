@@ -50,7 +50,7 @@ export function joinLines(s: string): string {
   return out.join('\n')
 }
 
-/** 1文を1行に */
+/** 文の切れ目で分ける（空行を入れる場所を探すのに使う） */
 export const splitLines = (s: string): string =>
   s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
@@ -60,14 +60,18 @@ export function addBlanks(s: string): string {
   const n = [...s.replace(/\n/g, '')].length, limit = n <= 150 ? 35 : n <= 400 ? 60 : 100
   const out: string[] = []
   let block: string[] = []
-  const flush = () => {
-    let length = 0, rest = block.reduce((a, l) => a + size(l), 0)
-    for (const l of block) {
-      out.push(l)
-      length += size(l)
-      rest -= size(l)
-      if (length >= limit && (/[。？！]$/.test(l.trimEnd()) || size(l) >= 8) && rest >= Math.max(10, limit / 2)) { out.push(''); length = 0 }
+  const flush = () => { // 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
+    const parts = block.flatMap((l) => splitLines(l).split('\n').map((t, j) => ({ t, same: j > 0 })))
+    let length = 0, rest = parts.reduce((a, p) => a + size(p.t), 0), buf = '', blank = false
+    for (const { t, same } of parts) {
+      if (buf) buf += blank ? '\n\n' : same ? '' : '\n'
+      buf += t
+      length += size(t)
+      rest -= size(t)
+      blank = length >= limit && (/[。？！]$/.test(t.trimEnd()) || size(t) >= 8) && rest >= Math.max(10, limit / 2)
+      if (blank) length = 0
     }
+    if (parts.length) out.push(buf)
     block = []
   }
   for (const l of s.split('\n')) {
@@ -79,7 +83,7 @@ export function addBlanks(s: string): string {
 }
 
 /** 改行と空行をまとめて整える */
-export const tidyLines = (s: string): string => addBlanks(splitLines(joinLines(s)))
+export const tidyLines = (s: string): string => addBlanks(joinLines(s))
 
 /** 句読点の道具を動かすか。改行も整える時は、つないでから調べる */
 export const wanting = (text: string, breaks: boolean): boolean => (breaks ? joinLines(text) : text).split('\n').some(needs)
@@ -180,6 +184,6 @@ export class Punctuator {
   async add(text: string, breaks = false): Promise<string> {
     const lines = (breaks ? joinLines(text) : text).split('\n')
     for (let i = 0; i < lines.length; i++) if (needs(lines[i])) lines[i] = await this.line(lines[i])
-    return breaks ? addBlanks(splitLines(lines.join('\n'))) : lines.join('\n')
+    return breaks ? addBlanks(lines.join('\n')) : lines.join('\n')
   }
 }
