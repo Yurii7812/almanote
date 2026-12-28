@@ -54,10 +54,20 @@ export function joinLines(s: string): string {
 export const splitLines = (s: string): string =>
   s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
+/** 長すぎるかたまりは、真ん中に近い「、」で空ける（前後が20字以上ある所だけ） */
+function halve(p: string, most: number): string {
+  if ([...p.trim()].length <= most) return p
+  let m = -1
+  for (let i = p.indexOf('、'); i >= 0; i = p.indexOf('、', i + 1))
+    if ([...p.slice(0, i + 1).trim()].length >= 20 && [...p.slice(i + 1).trim()].length >= 20 && (m < 0 || Math.abs(i + 1 - p.length / 2) < Math.abs(m - p.length / 2))) m = i + 1
+  return m < 0 ? p : halve(p.slice(0, m), most) + '\n\n' + halve(p.slice(m), most)
+}
+
 /** 全体の長さで段落の大きさを変える（150字まで35字・400字まで60字・それ以上100字）。残りが半分に満たなければ区切らない */
 export function addBlanks(s: string): string {
   const size = (l: string) => [...l.trim()].length
   const n = [...s.replace(/\n/g, '')].length, limit = n <= 150 ? 35 : n <= 400 ? 60 : 100
+  const most = n <= 150 ? 80 : n <= 400 ? 120 : 0 // これより長いかたまりは「、」でも空ける。長文はしない
   const out: string[] = []
   let block: string[] = []
   const flush = () => { // 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
@@ -71,7 +81,7 @@ export function addBlanks(s: string): string {
       blank = length >= limit && (/[。？！]$/.test(t.trimEnd()) || size(t) >= 8) && rest >= Math.max(10, limit / 2)
       if (blank) length = 0
     }
-    if (parts.length) out.push(buf)
+    if (parts.length) out.push(most ? buf.split('\n').map((l) => halve(l, most)).join('\n') : buf)
     block = []
   }
   for (const l of s.split('\n')) {
