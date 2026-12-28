@@ -54,37 +54,37 @@ export function joinLines(s: string): string {
 export const splitLines = (s: string): string =>
   s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
-/** 長すぎるかたまりは、真ん中に近い「。」で空ける。無ければ「、」（前後が20字以上ある所だけ） */
-function halve(p: string, most: number): string {
-  if ([...p.trim()].length <= most) return p
-  let m = -1
-  for (const marks of ['。？！', '、']) {
-    for (let i = 0; i < p.length; i++)
-      if (marks.includes(p[i]) && [...p.slice(0, i + 1).trim()].length >= 20 && [...p.slice(i + 1).trim()].length >= 20 && !'。？！」』）'.includes(p[i + 1]) && (m < 0 || Math.abs(i + 1 - p.length / 2) < Math.abs(m - p.length / 2))) m = i + 1
-    if (m >= 0) break
+// 空行は字数の境目で決めず、ゆるく決める。ちょうどいい段落の長さは全体が長いほど少しずつ大きくし（30〜100字）、
+// それに近くなる切れ目を全体を見て選ぶ。「。」と入っている改行が先で、「、」は切ったほうがずっと読みやすい時だけ
+const COMMA = 0.25 // 「、」で切る分の重み
+const SHORTEST = 12 // これより短い段落は作らない
+type Piece = { t: string; sep: string; cost: number }
+
+function fit(pieces: Piece[], want: number): string {
+  const n = pieces.length, best = [0, ...Array<number>(n).fill(Infinity)], back = Array<number>(n + 1).fill(0)
+  for (let j = 1; j <= n; j++) {
+    let length = 0
+    for (let i = j - 1; i >= 0; i--) {
+      length += [...pieces[i].t.trim()].length
+      const cost = best[i] + ((length - want) / want) ** 2 + (i ? pieces[i].cost : 0) + (length < SHORTEST && (i || j < n) ? 10 : 0)
+      if (cost < best[j]) { best[j] = cost; back[j] = i }
+    }
   }
-  return m < 0 ? p : halve(p.slice(0, m), most) + '\n\n' + halve(p.slice(m), most)
+  const cuts = new Set<number>()
+  for (let j = n; j > 0;) { j = back[j]; cuts.add(j) }
+  return pieces.map((p, k) => (!k ? '' : cuts.has(k) ? '\n\n' : p.sep) + p.t).join('')
 }
 
-/** 全体の長さで段落の大きさを変える（150字まで35字・400字まで60字・それ以上100字）。残りが半分に満たなければ区切らない */
 export function addBlanks(s: string): string {
-  const size = (l: string) => [...l.trim()].length
-  const n = [...s.replace(/\n/g, '')].length, limit = n <= 150 ? 35 : n <= 400 ? 60 : 100
-  const most = n <= 150 ? 80 : n <= 400 ? 120 : 0 // これより長いかたまりは「、」でも空ける。長文はしない
+  const want = Math.min(100, Math.max(30, [...s.replace(/\n/g, '')].length * 0.2 + 15))
   const out: string[] = []
   let block: string[] = []
-  const flush = () => { // 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
-    const parts = block.flatMap((l) => splitLines(l).split('\n').map((t, j) => ({ t, same: j > 0 })))
-    let length = 0, rest = parts.reduce((a, p) => a + size(p.t), 0), buf = '', blank = false
-    for (const { t, same } of parts) {
-      if (buf) buf += blank ? '\n\n' : same ? '' : '\n'
-      buf += t
-      length += size(t)
-      rest -= size(t)
-      blank = length >= limit && (/[。？！]$/.test(t.trimEnd()) || size(t) >= 8) && rest >= Math.max(10, limit / 2)
-      if (blank) length = 0
-    }
-    if (parts.length) out.push(most ? buf.split('\n').map((l) => halve(l, most)).join('\n') : buf)
+  const flush = () => {
+    const pieces: Piece[] = []
+    for (const line of block)
+      splitLines(line).split('\n').forEach((sentence, j) =>
+        (sentence.match(/[^、]*、|[^、]+$/g) ?? []).forEach((t, k) => pieces.push({ t, sep: j || k ? '' : '\n', cost: k ? COMMA : 0 })))
+    if (pieces.length) out.push(fit(pieces, want))
     block = []
   }
   for (const l of s.split('\n')) {
