@@ -54,12 +54,15 @@ export function joinLines(s: string): string {
 export const splitLines = (s: string): string =>
   s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
-/** 長すぎるかたまりは、真ん中に近い「、」で空ける（前後が20字以上ある所だけ） */
+/** 長すぎるかたまりは、真ん中に近い「。」で空ける。無ければ「、」（前後が20字以上ある所だけ） */
 function halve(p: string, most: number): string {
   if ([...p.trim()].length <= most) return p
   let m = -1
-  for (let i = p.indexOf('、'); i >= 0; i = p.indexOf('、', i + 1))
-    if ([...p.slice(0, i + 1).trim()].length >= 20 && [...p.slice(i + 1).trim()].length >= 20 && (m < 0 || Math.abs(i + 1 - p.length / 2) < Math.abs(m - p.length / 2))) m = i + 1
+  for (const marks of ['。？！', '、']) {
+    for (let i = 0; i < p.length; i++)
+      if (marks.includes(p[i]) && [...p.slice(0, i + 1).trim()].length >= 20 && [...p.slice(i + 1).trim()].length >= 20 && !'。？！」』）'.includes(p[i + 1]) && (m < 0 || Math.abs(i + 1 - p.length / 2) < Math.abs(m - p.length / 2))) m = i + 1
+    if (m >= 0) break
+  }
   return m < 0 ? p : halve(p.slice(0, m), most) + '\n\n' + halve(p.slice(m), most)
 }
 
