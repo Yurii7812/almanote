@@ -33,14 +33,14 @@ const prose = (l: string): boolean => JA.test(l) && !SKIP.test(l) && !/^[・■�
 const continues = (last: string, next: string): boolean =>
   !/[。？！]$/.test(last) && (last.endsWith('、') || NEXT.test(next) || ([...last].length >= 6 && CONT.test(last) && !NOUN.test(last)))
 
-/** 1回だけの改行は気にせずつなぐ（短い単語の並びは残す）。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように） */
+/** すでにある改行は残し、文の途中で切れた所だけつなぐ。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように） */
 export function joinLines(s: string): string {
   const out: string[] = []
   let para: string | undefined, last = '', gap = 0
   for (const l of s.split('\n')) {
     const t = l.trim()
     if (!t) { gap++; continue }
-    if (para !== undefined && prose(l) && (continues(last, t) || (!gap && Math.min([...last].length, [...t].length) >= 6))) { para += t; last = t; gap = 0; continue }
+    if (para !== undefined && prose(l) && continues(last, t)) { para += t; last = t; gap = 0; continue }
     if (para !== undefined) out.push(para)
     for (; gap > 0; gap--) if (!out.length || out[out.length - 1]) out.push('')
     if (prose(l)) { para = l.trimEnd(); last = t } else { para = undefined; out.push(l) }
@@ -66,7 +66,7 @@ export function addBlanks(s: string): string {
       out.push(l)
       length += size(l)
       rest -= size(l)
-      if (length >= limit && /[。？！]$/.test(l.trimEnd()) && rest >= Math.max(10, limit / 2)) { out.push(''); length = 0 }
+      if (length >= limit && (/[。？！]$/.test(l.trimEnd()) || size(l) >= 8) && rest >= Math.max(10, limit / 2)) { out.push(''); length = 0 }
     }
     block = []
   }
