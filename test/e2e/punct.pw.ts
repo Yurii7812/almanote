@@ -14,7 +14,7 @@ test('送る時に句読点を足し、戻せる', async () => {
   await expect.poll(() => plain(read(r, today)), { timeout: 15000 }).toContain('でも')
   const got = plain(read(r, today))
   expect(got).toContain('座れなかった。')
-  expect(got).toContain('座れなかった。\nでも')
+  expect(got).toContain('座れなかった。\n\nでも')
   await r.page.getByRole('button', { name: '戻す' }).click()
   await expect.poll(() => plain(read(r, today))).toContain(TALK)
   expect(r.errors).toEqual([])

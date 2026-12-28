@@ -8,7 +8,7 @@ import * as doc from '../core/doc.ts'
 import { mergeFile } from '../core/merge.ts'
 import * as stamp from '../core/stamp.ts'
 import { filled, toLines, toText } from '../core/text.ts'
-import { joinLines, splitLines, wanting } from '../core/punct.ts'
+import { tidyLines, wanting } from '../core/punct.ts'
 import { wrap } from '../core/wrap.ts'
 import { annotations, plan, rows, setNotes, type Row } from './annot.ts'
 import type { App, View } from './app.ts'
@@ -115,7 +115,7 @@ export async function page(app: App, name: string, at: { id?: string; at?: numbe
     const tool = app.settings.punct && !!app.host.punct
     const punct = tool && wanting(old, app.settings.wrap)
     // 句読点は足りていれば、1文1行に整えるだけ
-    const tidied = tool && app.settings.wrap && old.length > 40 ? splitLines(joinLines(old)) : old
+    const tidied = tool && app.settings.wrap && old.length > 40 ? tidyLines(old) : old
     const next = tidied !== old ? tidied : shape(old)
     if (!punct && next === old) return false
     const put = (a: number, b: number, insert: string) => view.dispatch({ changes: { from: a, to: b, insert }, selection: { anchor: a + insert.length }, scrollIntoView: true, userEvent: 'input.paste', annotations: isolateHistory.of('full') })

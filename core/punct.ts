@@ -54,6 +54,33 @@ export function joinLines(s: string): string {
 export const splitLines = (s: string): string =>
   s.split('\n').map((l) => prose(l) ? l.replace(/([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*/g, '$1\n') : l).join('\n')
 
+/** 全体の長さで段落の大きさを変える（150字まで35字・400字まで60字・それ以上100字）。残りが半分に満たなければ区切らない */
+export function addBlanks(s: string): string {
+  const size = (l: string) => [...l.trim()].length
+  const n = [...s.replace(/\n/g, '')].length, limit = n <= 150 ? 35 : n <= 400 ? 60 : 100
+  const out: string[] = []
+  let block: string[] = []
+  const flush = () => {
+    let length = 0, rest = block.reduce((a, l) => a + size(l), 0)
+    for (const l of block) {
+      out.push(l)
+      length += size(l)
+      rest -= size(l)
+      if (length >= limit && /[。？！]$/.test(l.trimEnd()) && rest >= Math.max(10, limit / 2)) { out.push(''); length = 0 }
+    }
+    block = []
+  }
+  for (const l of s.split('\n')) {
+    if (l.trim() && prose(l)) block.push(l)
+    else { flush(); out.push(l) }
+  }
+  flush()
+  return out.join('\n')
+}
+
+/** 改行と空行をまとめて整える */
+export const tidyLines = (s: string): string => addBlanks(splitLines(joinLines(s)))
+
 /** 句読点の道具を動かすか。改行も整える時は、つないでから調べる */
 export const wanting = (text: string, breaks: boolean): boolean => (breaks ? joinLines(text) : text).split('\n').some(needs)
 
@@ -153,6 +180,6 @@ export class Punctuator {
   async add(text: string, breaks = false): Promise<string> {
     const lines = (breaks ? joinLines(text) : text).split('\n')
     for (let i = 0; i < lines.length; i++) if (needs(lines[i])) lines[i] = await this.line(lines[i])
-    return breaks ? splitLines(lines.join('\n')) : lines.join('\n')
+    return breaks ? addBlanks(splitLines(lines.join('\n'))) : lines.join('\n')
   }
 }
