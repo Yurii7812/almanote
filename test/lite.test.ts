@@ -1,0 +1,73 @@
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import * as doc from '../core/doc.ts'
+import { fromDisk, toDisk } from '../core/disk.ts'
+import * as ops from '../lite/ops.ts'
+import { merge } from '../lite/usb.ts'
+
+const day = ['# 2026-12-30（水）', '', doc.JOURNAL, '', '傘の話。', '', '---', '', '靴の話。', '']
+
+describe('小さい版の動き', () => {
+  it('目次の形は、行って戻って同じ', () => {
+    const inner = [doc.TOC, '', '- [1](#1) 傘の話', '  - [2](#2) a[0] のこと', '- [3](#3) 閉じない ] 字', '', doc.JOURNAL, '- [本文](#1)'].join('\n')
+    expect(toDisk(inner).split('\n')[2]).toBe('- [傘の話](#1)')
+    expect(toDisk(inner).split('\n')[4]).toBe('- [3](#3) 閉じない ] 字')
+    expect(fromDisk(toDisk(inner))).toBe(inner)
+  })
+  it('区切り・移動・目次に入れる', () => {
+    expect(ops.move(day, 4, 1, false)).toBe(8)
+    expect(ops.move(day, 8, -1, false)).toBe(4)
+    const a = ops.addToc(day, 4, '傘')!
+    expect(a.lines.join('\n')).toContain('- [1](#1) 傘')
+    expect(a.lines[a.row]).toBe('傘の話。')
+    expect(ops.move(a.lines, 0, 1, true)).toBe(a.lines.indexOf('靴の話。'))
+    // もう一度入れると、題を直す
+    expect(ops.addToc(a.lines, a.row, '雨')!.lines.filter((l) => doc.item(l)).length).toBe(1)
+    const r = ops.insertRule([...day.slice(0, 5)], 4)
+    expect(r.lines).toEqual([...day.slice(0, 5), '', '---', '', ''])
+  })
+  it('リンクの上に、文があれば空行', () => {
+    expect(ops.insertLink(day, 8, '[x](y.md)', 'day').lines.slice(8, 11)).toEqual(['靴の話。', '', '[x](y.md)'])
+    expect(ops.insertLink(['# t', '', '- 一'], 2, '[x](y.md)', 'week').lines).toEqual(['# t', '', '- 一', '- [x](y.md)'])
+    expect(ops.insertLink([doc.JOURNAL, '', '---', ''], 3, '[x](y.md)', 'day').lines).toEqual([doc.JOURNAL, '', '---', '[x](y.md)'])
+  })
+  it('返信は、元へのリンクを上に置いて一番下', () => {
+    const b = ops.blockAt(day, 4)
+    expect(b.id).toBe(1)
+    const e = ops.reply(b.lines, '[2026-12-30(1)](2026-12-30.md#1)')
+    expect(e.lines.slice(-3)).toEqual(['', '[2026-12-30(1)](2026-12-30.md#1)', ''])
+  })
+})
+
+describe('USB で合わせる', () => {
+  it('両方で足した文が、両方に残る。添付と名前をつけたファイルも写る', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lite-'))
+    const pc = join(root, 'pc'), phone = join(root, 'phone'), state = join(root, 'state')
+    mkdirSync(pc); mkdirSync(join(phone, 'attachments'), { recursive: true })
+    const head = '---\ncreated: 2026-12-30\n---\n# 2026-12-30（水）\n[第5週（12/27〜31）](2026-12-w5.md)\n\n'
+    const toc = '# 目次\n\n- [傘の話](#1)\n\n'
+    writeFileSync(join(pc, '2026-12-30.md'), `${head}${toc}# ジャーナル\n\n<a id="1"></a>\n<time datetime="2026-12-30T07:00:00"></time>傘の話。\n`)
+    writeFileSync(join(pc, 'DJ.md'), '# DJ\n\n- 一つ\n')
+    ;(await merge(phone, pc, state))()
+    expect(readFileSync(join(phone, '2026-12-30.md'), 'utf8')).toContain('- [傘の話](#1)')
+    expect(readFileSync(join(phone, 'DJ.md'), 'utf8')).toBe('# DJ\n\n- 一つ\n')
+    const add = (d: string, t: string, s: string) => writeFileSync(join(d, '2026-12-30.md'), readFileSync(join(d, '2026-12-30.md'), 'utf8') + `\n<time datetime="2026-12-30T${t}"></time>${s}\n`)
+    add(pc, '08:00:00', 'PCで書いた。')
+    add(phone, '09:00:00', 'スマホで書いた。')
+    writeFileSync(join(phone, 'attachments', 'a.jpg'), 'JPG')
+    ;(await merge(phone, pc, state))()
+    for (const d of [pc, phone]) {
+      const t = readFileSync(join(d, '2026-12-30.md'), 'utf8')
+      expect(t).toContain('PCで書いた。')
+      expect(t).toContain('スマホで書いた。')
+      expect(t).toContain('- [傘の話](#1)')
+      expect(t).not.toContain('[1](#1)')
+    }
+    expect(existsSync(join(pc, 'attachments', 'a.jpg'))).toBe(true)
+    const before = readFileSync(join(pc, '2026-12-30.md'), 'utf8')
+    ;(await merge(phone, pc, state))()
+    expect(readFileSync(join(pc, '2026-12-30.md'), 'utf8')).toBe(before)
+  })
+})

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>almanote lite</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#222;--dim:#888;--line:#ddd;--link:#1a63c6;--btn:#f1f1f1}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1c1c;--fg:#ddd;--dim:#888;--line:#3a3a3a;--link:#7ab0ff;--btn:#2c2c2c}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:16px/1.6 sans-serif}
+body{display:flex;flex-direction:column}
+button{font:inherit;color:var(--fg);background:var(--btn);border:0;border-radius:8px;padding:6px 10px;white-space:nowrap;min-height:40px;min-width:40px}
+button.on{background:var(--link);color:#fff}
+header{display:flex;flex-direction:column;gap:4px;padding:6px;border-bottom:1px solid var(--line)}
+header>div{display:flex;gap:4px;align-items:center}
+#title{flex:1;text-align:center;font-weight:bold;overflow:hidden;white-space:nowrap}
+#levels button{flex:1;min-height:34px}
+#upper{flex:1;overflow:auto;padding:6px 10px;border-bottom:3px solid var(--line);white-space:pre-wrap}
+#upper .open{margin-bottom:6px}
+#upper .item{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:2px 0}
+#editor{flex:1;min-height:0}
+.cm-editor{height:100%}
+.cm-editor.cm-focused{outline:none}
+.cm-scroller{font:inherit;line-height:1.7}
+.cm-content{padding:8px 4px 40vh;caret-color:var(--fg)}
+.cm-content .cm-line.cm-hidden{display:none}
+.cm-head{font-weight:bold;color:var(--dim)}
+.cm-rule{color:var(--dim);border-bottom:1px solid var(--line)}
+.cm-link{color:var(--link)}
+.cm-img{display:block;max-width:80%;max-height:240px;border-radius:6px}
+#bar{display:flex;gap:6px;overflow-x:auto;padding:6px;border-top:1px solid var(--line)}
+#bar button{flex-shrink:0}
+#bar .mode{font-family:monospace;min-width:52px}
+dialog{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;width:94vw}
+dialog input{width:100%;font:inherit;padding:8px;margin:6px 0;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px}
+#search[open]{display:flex;flex-direction:column;height:92vh;max-height:92vh;margin-top:2vh}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.list{flex:1;overflow:auto}
+.hit{padding:8px 2px;border-bottom:1px solid var(--line)}
+.hit small{color:var(--dim);margin-right:8px}
+#toast{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#333;color:#fff;padding:6px 14px;border-radius:20px;z-index:9}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <div><button id="back">戻る</button><button id="prev">◀</button><div id="title"></div><button id="next">▶</button><button id="find">探す</button></div>
+  <div id="levels"><button data-kind="day">日</button><button data-kind="week">週</button><button data-kind="month">月</button><button data-kind="year">年</button></div>
+</header>
+<div id="upper" hidden></div>
+<div id="editor"></div>
+<div id="bar"></div>
+<dialog id="ask"></dialog>
+<dialog id="search"></dialog>
+<div id="toast" hidden></div>
+<script src="ui.js"></script>
+</body>
+</html>

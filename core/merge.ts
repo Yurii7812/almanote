@@ -219,7 +219,7 @@ export function mergeFile(name: string, base: string | undefined, a: string, b: 
   if (a === base) return b
   const la = toLines(a), lb = toLines(b)
   const k = dates.kind(name)
-  if (!k) return toText(merge3(base === undefined ? common(la, lb) : toLines(base), la, lb, inOrder))
+  if (!k || k === 'note') return toText(merge3(base === undefined ? common(la, lb) : toLines(base), la, lb, inOrder))
   const pa = parts(la), pb = parts(lb)
   const po = base === undefined
     ? { yaml: common(pa.yaml, pb.yaml), title: '', parent: [], toc: common(pa.toc, pb.toc), body: common(pa.body, pb.body) }

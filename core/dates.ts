@@ -1,5 +1,5 @@
 // 日・週・月・年・index のファイル名と、その上下の関係
-export type Kind = 'day' | 'week' | 'month' | 'year' | 'index'
+export type Kind = 'day' | 'week' | 'month' | 'year' | 'index' | 'note'
 export const INDEX = 'index'
 const SHORT = 3 // 月で切れた週がこの日数以下なら、同じ月の隣の週にくっつける
 
@@ -7,23 +7,26 @@ const pad = (n: number, w = 2) => String(n).padStart(w, '0')
 const weekday = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 
 /** その月の週の始まりの日の並びと、月の日数 */
-function weeks(y: number, m: number): { at: number[]; days: number } {
+function weeks(y: number, m: number): { at: number[]; days: number; head: boolean; tail: boolean } {
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
   const at = [1]
   for (let d = 2; d <= days; d++) if (weekday(y, m, d) === 0) at.push(d)
-  if (at[1] - at[0] <= SHORT) at.splice(1, 1)
-  if (days - at[at.length - 1] + 1 <= SHORT) at.pop()
-  return { at, days }
+  const head = at[1] - at[0] <= SHORT, tail = days - at[at.length - 1] + 1 <= SHORT
+  if (head) at.splice(1, 1)
+  if (tail) at.pop()
+  return { at, days, head, tail }
 }
 
-function week(name: string): { m: number; from: number; to: number } | undefined {
+function week(name: string): { m: number; from: number; to: number; rows: string } | undefined {
   const x = /^(\d{4})-(\d\d)-w(\d)$/.exec(name)
   if (!x) return
   const [y, m, n] = [+x[1], +x[2], +x[3]]
   if (m < 1 || m > 12) return
-  const { at, days } = weeks(y, m)
+  const { at, days, head, tail } = weeks(y, m)
   if (n < 1 || n > at.length) return
-  return { m, from: at[n - 1], to: n < at.length ? at[n] - 1 : days }
+  // 「第n週」はカレンダーの段で数える。端切れをくっつけた週は「第1〜2週」
+  const a = n === 1 ? 1 : n + +head, b = n + +head + +(tail && n === at.length)
+  return { m, from: at[n - 1], to: n < at.length ? at[n] - 1 : days, rows: a === b ? `${a}` : `${a}〜${b}` }
 }
 
 export function kind(name: string): Kind | undefined {
@@ -32,13 +35,15 @@ export function kind(name: string): Kind | undefined {
   if (/^\d{4}-\d\d$/.test(name)) return 'month'
   if (/^\d{4}$/.test(name)) return 'year'
   if (name === INDEX) return 'index'
+  // 名前をつけたファイル（gn）。数字4つで始まる名前は、日付のためにあける
+  if (name && !/[/\\()[\]#<>:"|?*\x00-\x1f]/.test(name) && !/^[. ]| $|^\d{4}/.test(name)) return 'note'
 }
 
 /** 新しい順。index はいつも最後 */
 export function newer(a: string, b: string): number {
   if (a === b) return 0
-  if (a === INDEX) return 1
-  if (b === INDEX) return -1
+  const rank = (n: string) => (n === INDEX ? 2 : kind(n) === 'note' ? 1 : 0)
+  if (rank(a) !== rank(b)) return rank(a) - rank(b)
   return a > b ? -1 : 1
 }
 
@@ -62,7 +67,7 @@ export function label(name: string): string {
     case 'month': return `${+name.slice(5)}月`
     case 'week': {
       const w = week(name)!
-      return `第${name.slice(-1)}週（${w.m}/${w.from}〜${w.to}）`
+      return `第${w.rows}週（${w.m}/${w.from}〜${w.to}）`
     }
     case 'year': return `${name}年`
     default: return name

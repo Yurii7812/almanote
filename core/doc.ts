@@ -87,13 +87,19 @@ export function newDay(name: string, created = dates.now()): string[] {
 
 /** 一番上の決まった行を揃える。本人が足したものは残す */
 export function ensureHead(lines: string[], name: string, created: string): string[] {
+  if (dates.kind(name) === 'note') return lines // 名前をつけたファイルは、本人が書いたまま
   const { yaml, last } = head(lines)
   let top = lines.slice(0, yaml)
   if (yaml === 0) top = ['---', `created: ${created}`, '---']
   else if (!top.slice(1, -1).some((l) => l.startsWith('created:'))) top.splice(1, 0, `created: ${created}`)
   const title = `# ${dates.title(name)}`
   const old = lines[yaml] ?? ''
-  top.push(...headLines(name, old.startsWith(title) ? old : undefined))
+  let keep = old.startsWith(title) ? old : undefined
+  if (keep === undefined && dates.kind(name) === 'week') { // 週の数え方が変わっても、後ろに書き足した言葉は残す
+    const rest = /^# \d{4}年\d+月 第.*?週（.*?）(.*)$/.exec(old)
+    if (rest) keep = title + rest[1]
+  }
+  top.push(...headLines(name, keep))
   if (same(top, lines.slice(0, last))) return lines
   if (last === 0 && filled(lines[0])) top.push('')
   return [...top, ...lines.slice(last)]

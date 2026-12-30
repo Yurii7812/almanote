@@ -12,3 +12,4 @@ android/local.properties
 android/app/src/main/assets/
 release/
 assets/punct/
+lite/out/
