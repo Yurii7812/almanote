@@ -104,6 +104,10 @@ public class Main extends Activity {
             Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             return true;
         }
+        @JavascriptInterface public synchronized boolean rename(String from, String to) {
+            File a = md(from), b = md(to);
+            return a.exists() && !b.exists() && a.renameTo(b);
+        }
         @JavascriptInterface public void attach(String kind) { runOnUiThread(() -> pick("camera".equals(kind))); }
         @JavascriptInterface public void open(String what) {
             runOnUiThread(() -> {

@@ -9,7 +9,7 @@ export interface Edit { lines: string[]; row: number }
 export interface Topic { from: number; to: number; first: number }
 
 export function topics(lines: string[]): Topic[] {
-  const j = lines.indexOf(doc.JOURNAL)
+  const j = doc.parse(lines).journal ?? -1
   if (j < 0) return []
   const out: Topic[] = []
   let from = j + 1
@@ -150,3 +150,66 @@ export function follow(text: string, name: string, changed: [number, string, str
   for (const [id, was, now] of changed) text = text.replaceAll(`[${was}](${name}.md#${id})`, () => `[${now}](${name}.md#${id})`)
   return text
 }
+
+/** 名前をつけたファイルに「# 目次」と「# 本文」が無ければ、名前と、作った所へのリンクの下に作る */
+export function ensureBody(lines: string[], row: number): Edit {
+  const d = doc.parse(lines)
+  if (d.journal !== undefined) return { lines, row }
+  const blank = (i: number) => i < lines.length && !filled(lines[i])
+  let at: number, top: string[]
+  if (d.toc !== undefined) {
+    at = d.toc + 1
+    while (blank(at) || (at < lines.length && doc.item(lines[at]))) at++
+    top = lines.slice(0, at)
+    if (filled(top[top.length - 1])) top.push('')
+    top.push(doc.BODY, '')
+  } else {
+    let head = lines[0]?.startsWith('# ') ? 1 : 0
+    at = head
+    while (blank(at)) at++
+    if (head === 1 && /^\[[^\]]*\]\([^)]*\.md[#r\d]*\)$/.test(lines[at] ?? '')) {
+      head = ++at
+      while (blank(at)) at++
+    }
+    top = lines.slice(0, head)
+    if (head > 0) top.push('')
+    top.push(doc.TOC, '', doc.BODY, '')
+  }
+  const out = [...top, ...lines.slice(at)]
+  return { lines: out, row: row >= at ? row + out.length - lines.length : 0 }
+}
+
+/** ファイル from の row 行にある note へのリンクが、gn で note を作った場所のものか。body は note の中身 */
+export function madeHere(lines: string[], from: string, row: number, note: string, body: string[]): boolean {
+  let i = doc.head(body).yaml
+  if (body[i]?.startsWith('# ')) i++
+  while (i < body.length && !filled(body[i])) i++
+  const to = /^\[[^\]]*\]\(([^)]*)\)$/.exec(body[i] ?? '')?.[1]
+  const m = /^(.*?)\.md(?:#(\d+))?$/.exec(to ?? '')
+  if (!m || m[1] !== from) return false
+  if (!m[2]) return true
+  let after = false, marks = 0
+  for (let k = 0; k < lines.length; k++) {
+    const id = doc.markId(lines[k])
+    if (after && id !== undefined && ++marks > 1) return false
+    if (id === +m[2]) after = true
+    if (after && lines[k].includes(`](${note}.md`) && !doc.item(lines[k])) return k === row
+  }
+  return false
+}
+
+/** 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも */
+export function renamed(lines: string[], old: string, now: string, own: boolean): string[] {
+  let head = !own
+  return lines.map((l) => {
+    for (const tail of [')', '#']) {
+      l = l.replaceAll(`[${old}](${old}.md${tail}`, () => `[${now}](${now}.md${tail}`)
+      l = l.replaceAll(`](${old}.md${tail}`, () => `](${now}.md${tail}`)
+    }
+    if (!head && l === `# ${old}`) { head = true; return `# ${now}` }
+    return l
+  })
+}
+
+/** gn で付けたままの名前 */
+export const untitled = (name: string) => /^無題-\d{8}-\d{6}(-\d+)?$/.test(name)

@@ -4,6 +4,8 @@ import { filled, same } from './text.ts'
 
 export const TOC = '# 目次'
 export const JOURNAL = '# ジャーナル'
+/** 名前をつけたファイルで、目次の下の本文の見出し（日の「# ジャーナル」と同じ働き） */
+export const BODY = '# 本文'
 export const INDENT = '  '
 export const DEPTH = 4
 export const BLOCK = 30 // 1ブロックの行数（設定で変わる）
@@ -38,7 +40,7 @@ export interface Doc {
 export function parse(lines: string[]): Doc {
   const d: Doc = { items: [], marks: [] }
   for (let i = 0; i < lines.length; i++) {
-    if (lines[i] === JOURNAL) { d.journal = i; break }
+    if (lines[i] === JOURNAL || lines[i] === BODY) { d.journal = i; break }
     if (lines[i] === TOC && d.toc === undefined) d.toc = i
   }
   if (d.toc !== undefined) {

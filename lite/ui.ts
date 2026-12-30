@@ -19,6 +19,7 @@ declare const Native: {
   write(name: string, text: string, was: string | null): boolean
   attach(kind: 'camera' | 'file'): void
   open(file: string): void
+  rename(from: string, to: string): boolean
 }
 
 const files: Files = {
@@ -223,7 +224,7 @@ function decorate(s: EditorState): DecorationSet {
   const out: Range<Decoration>[] = []
   const all = s.doc.toString().split('\n')
   const { yaml } = doc.head(all)
-  const at = all.indexOf(doc.JOURNAL)
+  const at = doc.parse(all).journal ?? -1
   for (let n = 1; n <= s.doc.lines; n++) {
     const line = s.doc.line(n), t = line.text
     // YAML と目印は見せない
@@ -460,7 +461,7 @@ function found(kind: 'line' | 'block' | 'toc', files_: [string, string[]][]): Fo
     const d = doc.parse(l), k = dates.kind(n)
     const add = (f: Omit<Found, 'name' | 'low'>) => out.push({ name: n, low: f.text.toLowerCase(), ...f })
     if (kind === 'toc') {
-      if (k === 'day') for (const it of [...d.items].reverse()) add({ label: n.slice(5), text: it.text, id: it.id, title: it.text })
+      if (k === 'day' || k === 'note') for (const it of [...d.items].reverse()) add({ label: n.slice(5), text: it.text, id: it.id, title: it.text })
     } else if (kind === 'block') {
       if (k !== 'day' || d.journal === undefined) continue
       const marked = doc.ensureMarks(l, doc.BLOCK)
@@ -558,7 +559,7 @@ function grow() {
   keep('draft', t.value)
 }
 /** 吹き出しの中の1行。リンクと画像は押せる */
-function inline(line: string): HTMLElement {
+function inline(line: string, row: number): HTMLElement {
   const d = el('div', 'bline')
   let at = 0
   for (const m of line.matchAll(/(!?)\[([^\]]*)\]\(([^)]*)\)|https?:\/\/[^\s)]+/g)) {
@@ -572,6 +573,8 @@ function inline(line: string): HTMLElement {
     } else {
       const a = el('span', 'cm-link', m[2] || to)
       a.onclick = (e) => { e.stopPropagation(); void follow(to) }
+      const col = m.index + 1
+      a.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); rename(view.state.doc.line(row + 1).from + col) }
       d.append(a)
     }
   }
@@ -605,7 +608,7 @@ function renderChat(bottom = atBottom()) {
     const d = el('div', 'bubble')
     d.dataset.from = String(b.from)
     b.lines.forEach((line, i) => {
-      const x = inline(line)
+      const x = inline(line, b.at[i])
       if (i === 0 && b.quote) x.className = 'quote'
       d.append(x)
     })
@@ -734,26 +737,89 @@ function mover() {
 // ---------------------------------------------------------------- ボタン
 function rename(pos = view.state.selection.main.head) {
   const line = view.state.doc.lineAt(pos), at = line.number - 1, l = lines()
-  const it = at < l.indexOf(doc.JOURNAL) ? doc.item(line.text) : undefined
-  if (it) return ask('目次の題', it.text, [['done', (v) => { if (v) apply({ lines: l.with(at, doc.itemLine(it.id, it.ind, v)), row: at }) }]])
+  // 名前をつけたファイルの「# 名前」は、ファイルの名前
+  if (dates.kind(name) === 'note' && at === doc.head(l).yaml && line.text.startsWith('# ')) return renameNote(name)
+  const j = doc.parse(l).journal
+  const it = j !== undefined && at < j ? doc.item(line.text) : undefined
+  if (it) return ask('目次の題', it.text, [['done', (v) => { if (v) apply({ lines: lines().with(at, doc.itemLine(it.id, it.ind, v)), row: at }) }]])
   const col = pos - line.from
   const links = [...line.text.matchAll(/(?<!!)\[([^\]]*)\]\(([^)]*)\)/g)]
   const m = links.find((x) => col >= x.index && col <= x.index + x[0].length) ?? links[0]
   if (!m) return
-  ask('リンクの名前', m[1], [['done', (v) => {
+  const label = () => ask('リンクの名前', ops.untitled(m[1]) ? '' : m[1], [['done', (v) => {
     if (!v || /[[\]]/.test(v)) return
-    apply({ lines: l.with(at, line.text.slice(0, m.index) + `[${v}](${m[2]})` + line.text.slice(m.index + m[0].length)), row: at })
+    if (lines()[at] !== line.text) return say('中身が変わりました')
+    apply({ lines: lines().with(at, line.text.slice(0, m.index) + `[${v}](${m[2]})` + line.text.slice(m.index + m[0].length)), row: at })
   }]])
+  const to = /^([^#]*)\.md(?:#r?\d+)?$/.exec(m[2])?.[1]
+  if (!to || to === name || dates.kind(to) !== 'note') return label()
+  // gn で作った場所のリンクは、ファイルの名前
+  void store.read(to).then((t) => (t !== null && ops.madeHere(l, name, at, to, toLines(t)) ? renameNote(to) : label()))
 }
-function note() {
-  ask('ファイルの名前', '', [['done', (v) => void (async () => {
-    const n = v.replace(/\.md$/, '')
-    if (!n) return
+function renameNote(old: string) {
+  ask('ファイルの名前', ops.untitled(old) ? '' : old, [['done', (v) => void (async () => {
+    const n = v.replace(/\.md$/, '').trim()
+    if (!n || n === old) return
     if (dates.kind(n) !== 'note') return say('この名前は使えません')
-    if (await store.read(n) === null) await store.save(n, null, `# ${n}\n\n`)
-    if (inChat()) type(`[${n}](${n}.md)`)
-    else apply(ops.insertLink(lines(), row(), `[${n}](${n}.md)`, dates.kind(name)!))
+    await save()
+    if (!Native.rename(old, n)) return say('名前を変えられません')
+    for (const f of await store.names()) {
+      const t = await store.read(f)
+      if (t === null) continue
+      const u = ops.renamed(t.split('\n'), old, n, f === n).join('\n')
+      if (u !== t) await store.save(f, t, u)
+    }
+    for (const x of trail) if (x.name === old) x.name = n
+    if (name === old) { name = n; base = null }
+    const t = await store.read(name)
+    base = t
+    entries = stamp.parse(t === null ? await fresh(name) : toLines(t))
+    show(await children(name, stamp.texts(entries)))
+    layout()
+    renderChat()
+    shown = ''
+    await upper()
   })()]])
+}
+/** gn：名前を聞かずに作って、リンクを入れる。作ったファイルの上には、作った所へのリンク */
+async function note() {
+  const t = new Date(), z = (x: number) => String(x).padStart(2, '0')
+  const stem = `無題-${dates.today(t).replaceAll('-', '')}-${z(t.getHours())}${z(t.getMinutes())}${z(t.getSeconds())}`
+  let n = stem
+  for (let i = 2; await store.read(n) !== null; i++) n = `${stem}-${i}`
+  const link = `[${n}](${n}.md)`, from = name, kind = dates.kind(name)!
+  let back = `[${kind === 'note' ? name : dates.label(name)}](${name}.md)`
+  if (kind === 'day') back = `[${name}](${name}.md)`
+  /** 日では、入れた行のブロックに目印を付けて、そこを指す */
+  const mark = (l: string[]) => {
+    const at = l.lastIndexOf(link), j = doc.parse(l).journal
+    if (j === undefined || at < j) return l
+    const r = ops.blockAt(l, at)
+    if (r.id !== undefined) back = `[${from}(${r.id})](${from}.md#${r.id})`
+    return r.lines
+  }
+  if (inChat()) {
+    await store.editDay(from, (e) => journal.withLines(journal.append(e, link, dates.stampNow()), mark))
+  } else {
+    const e = ops.insertLink(lines(), row(), link, kind)
+    const l = kind === 'day' ? mark(e.lines) : e.lines
+    apply({ lines: l, row: l.lastIndexOf(link) < 0 ? e.row : l.lastIndexOf(link) })
+  }
+  await store.save(n, null, `# ${n}\n\n${back}\n\n`)
+  await reread()
+  if (inChat()) $('#chat').scrollTop = $('#chat').scrollHeight
+}
+/** 直している画面の ga / gA */
+function pageContents(named: boolean) {
+  const kind = dates.kind(name)
+  if (kind !== 'day' && kind !== 'note') return
+  const view_ = () => (kind === 'note' ? ops.ensureBody(lines(), row()) : { lines: lines(), row: row() })
+  const add = (title?: string) => { const v = view_(), e = ops.addToc(v.lines, v.row, title); if (e) apply(e) }
+  const v = view_(), j = doc.parse(v.lines).journal, t = ops.topicAt(v.lines, v.row)
+  if (j === undefined || v.row <= j || !t) return say('本文の中で使います')
+  if (!named) return add()
+  const marks = new Set(v.lines.slice(t.from, t.to).map((x) => doc.markId(x)))
+  ask('目次の題', doc.parse(v.lines).items.find((x) => marks.has(x.id))?.text ?? '', [['done', (x) => add(x || undefined)]])
 }
 /** 添付が置けた（Java から呼ばれる）。吹き出しでは、そのまま1つの吹き出しになる */
 function attached(file: string) {
@@ -769,7 +835,7 @@ function buttons() {
   menu.append(
     item('camera', '写真', () => Native.attach('camera')), item('clip', 'ファイル', () => Native.attach('file')),
     item('rule', '区切り', () => void store.editDay(name, journal.rule).then(reread)), item('link', 'リンク', () => void search('gr')),
-    item('note', '名前ファイル', note),
+    item('note', '名前ファイル', () => void note()),
   )
   $('#plus').append(svg('plus'))
   $('#plus').onclick = () => { menu.hidden = !menu.hidden }
@@ -780,7 +846,8 @@ function buttons() {
   box().oninput = grow
   // 直している時の、下のアイコン
   $('#bar').append(
-    button('link', 'リンク', () => void search('gr')), button('note', '名前ファイル', note),
+    button('link', 'リンク', () => void search('gr')), button('note', '名前ファイル', () => void note()),
+    button('tocadd', '目次に入れる', () => pageContents(true)), button('tochead', '書き出しで目次に', () => pageContents(false)),
     button('camera', '写真', () => Native.attach('camera')), button('clip', 'ファイル', () => Native.attach('file')),
     button('edit', '名前を直す', () => rename()),
     button('undo', '戻す', () => { undo(view) }), button('redo', 'やり直す', () => { redo(view) }),

@@ -10,6 +10,7 @@ import { fromDisk, toDisk } from '../core/disk.ts'
 import { Store } from '../core/store.ts'
 import { hash, Sync, type Remote } from '../core/sync.ts'
 import { Vault } from '../desktop/files.ts'
+import * as ops from './ops.ts'
 
 const PKG = 'net.yurii.almanotelite'
 const FAR = `/sdcard/Android/data/${PKG}/files/vault`
@@ -50,6 +51,34 @@ function remote(v: Disk): Remote {
   }
 }
 
+/** 片方で名前を変えた note の、もう片方に残った古い名前を片付ける（そのままだと戻ってくる）。
+ * 前に合わせた時から変わっていなくて、行が全部、新しい名前のファイルにある時だけ */
+async function dropRenamed(phone: string, pc: string, keep: { read(k: string): Promise<string | null>; write(k: string, t: string | null): Promise<void> }) {
+  const index: Record<string, string> = JSON.parse(await keep.read('index') ?? '{}')
+  let changed = false
+  for (const n of Object.keys(index)) {
+    if (dates.kind(n) !== 'note') continue
+    const base = await keep.read(`base-${n}`)
+    if (base === null) continue
+    for (const [stale, moved] of [[phone, pc], [pc, phone]]) {
+      const old = await new Disk(stale).read(n)
+      if (old === null || await hash(old) !== index[n] || await new Disk(moved).read(n) !== null) continue
+      for (const m of await new Disk(moved).list()) {
+        if (dates.kind(m) !== 'note' || index[m] !== undefined) continue
+        const have = new Set((await new Disk(moved).read(m))!.split('\n'))
+        if (!ops.renamed(base.split('\n'), n, m, true).every((l) => !l.trim() || have.has(l))) continue
+        rmSync(join(stale, `${n}.md`))
+        delete index[n]
+        changed = true
+        await keep.write(`base-${n}`, null)
+        break
+      }
+      if (index[n] === undefined) break
+    }
+  }
+  if (changed) await keep.write('index', JSON.stringify(index))
+}
+
 /** スマホの中身を手元に写した phone と、PC の pc を合わせる。keep は前に合わせた中身（途中で失敗したら残さない） */
 export async function merge(phone: string, pc: string, state: string): Promise<() => void> {
   const at = (k: string) => join(state, encodeURIComponent(k))
@@ -58,6 +87,7 @@ export async function merge(phone: string, pc: string, state: string): Promise<(
     async read(k: string) { return next.has(k) ? next.get(k)! : existsSync(at(k)) ? readFileSync(at(k), 'utf8') : null },
     async write(k: string, t: string | null) { next.set(k, t) },
   }
+  await dropRenamed(phone, pc, keep)
   const local = new Disk(phone)
   await new Sync(new Store(local), local, keep).run(remote(new Disk(pc)))
   return () => {
@@ -214,10 +244,13 @@ async function main(cmd = 'sync') {
       mkdirSync(phone, { recursive: true })
       const before = sums(phone)
       const done = await merge(phone, pc, join(share, serial))
-      const changed = [...sums(phone)].filter(([f, h]) => before.get(f) !== h)
+      const after = sums(phone)
+      const changed = [...after].filter(([f, h]) => before.get(f) !== h)
+      const removed = [...before.keys()].filter((f) => !after.has(f) && f.endsWith('.md'))
       // 合わせている間にスマホで書かれた物は、上書きしない。はじめからやり直す
       const now = far()
-      if (changed.some(([f]) => now.get(f) !== before.get(f))) continue
+      if ([...changed.map(([f]) => f), ...removed].some((f) => now.get(f) !== before.get(f))) continue
+      for (const f of removed) adb('shell', `rm ${q(`${FAR}/${f}`)}`)
       for (const [f] of changed) {
         const dir = f.includes('/') ? f.slice(0, f.lastIndexOf('/') + 1) : ''
         const part = `${FAR}/${dir}.push`
@@ -227,7 +260,7 @@ async function main(cmd = 'sync') {
       done()
       mkdirSync(join(share, serial), { recursive: true })
       writeFileSync(join(share, serial, 'synced'), '')
-      console.log(`合わせました（スマホへ ${changed.length} 件）`)
+      console.log(`合わせました（スマホへ ${changed.length + removed.length} 件）`)
       return
     } finally { rmSync(tmp, { recursive: true, force: true }) }
   }

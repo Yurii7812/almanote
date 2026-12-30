@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { rmSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -69,5 +69,37 @@ describe('USB で合わせる', () => {
     const before = readFileSync(join(pc, '2026-12-30.md'), 'utf8')
     ;(await merge(phone, pc, state))()
     expect(readFileSync(join(pc, '2026-12-30.md'), 'utf8')).toBe(before)
+  })
+})
+
+describe('名前をつけたファイル', () => {
+  it('作った場所のリンクだけが「作った場所」', () => {
+    const day = ['# ジャーナル', '', '<a id="1"></a>', '[あ](あ.md)', '', '[あ](あ.md)']
+    const body = ['# あ', '', '[2026-12-30(1)](2026-12-30.md#1)', '']
+    expect(ops.madeHere(day, '2026-12-30', 3, 'あ', body)).toBe(true)
+    expect(ops.madeHere(day, '2026-12-30', 5, 'あ', body)).toBe(false)
+    expect(ops.madeHere(day, '2026-12-29', 3, 'あ', body)).toBe(false)
+  })
+  it('目次は、そのファイルの中に作る', () => {
+    const v = ops.ensureBody(['# あ', '', '[2026年](2026.md)', '', '本の話', ''], 4)
+    expect(v.lines).toEqual(['# あ', '', '[2026年](2026.md)', '', '# 目次', '', '# 本文', '', '本の話', ''])
+    const e = ops.addToc(v.lines, v.row)!
+    expect(e.lines).toContain('- [1](#1) 本の話')
+    expect(e.lines.indexOf('- [1](#1) 本の話')).toBeLessThan(e.lines.indexOf('# 本文'))
+  })
+  it('名前を変えても、古い名前は戻ってこない', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'almanote-ren-'))
+    const phone = join(root, 'phone'), pc = join(root, 'pc'), state = join(root, 'state')
+    mkdirSync(phone); mkdirSync(pc)
+    writeFileSync(join(pc, '無題-20261230-120000.md'), '# 無題-20261230-120000\n\n[2026年](2026.md)\n\n本の話\n')
+    ;(await merge(phone, pc, state))()
+    rmSync(join(pc, '無題-20261230-120000.md'))
+    writeFileSync(join(pc, '本.md'), '# 本\n\n[2026年](2026.md)\n\n本の話\n\n続き\n')
+    ;(await merge(phone, pc, state))()
+    for (const d of [pc, phone]) {
+      expect(existsSync(join(d, '無題-20261230-120000.md'))).toBe(false)
+      expect(readFileSync(join(d, '本.md'), 'utf8')).toContain('続き')
+    }
+    rmSync(root, { recursive: true })
   })
 })

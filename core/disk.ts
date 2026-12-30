@@ -1,5 +1,5 @@
 // ファイルの上の目次は `- [文](#N)`。中で扱う形は `- [N](#N) 文`。読み書きの境目で変える（Neovim 版の doc.from_disk / to_disk と同じ）
-import { INDENT, JOURNAL, TOC, itemLine } from './doc.ts'
+import { BODY, INDENT, JOURNAL, TOC, itemLine } from './doc.ts'
 
 /** そのままリンクの表示名にできる文か */
 function linkable(t: string): boolean {
@@ -11,7 +11,7 @@ function linkable(t: string): boolean {
 function inToc(text: string, f: (l: string) => string): string {
   let on = false, stop = false
   return text.split('\n').map((l) => {
-    if (l === JOURNAL) stop = true
+    if (l === JOURNAL || l === BODY) stop = true
     if (stop) return l
     if (l === TOC) { on = true; return l }
     return on ? f(l) : l
