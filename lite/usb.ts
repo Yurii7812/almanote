@@ -111,7 +111,7 @@ async function watch(share: string, adbs: () => string[]) {
   const done = new Set<string>()
   for (;;) {
     let here: string[] = []
-    try { here = adbs() } catch { /* adb が起き直している */ }
+    try { here = existsSync(join(share, 'auto-off')) ? [] : adbs() } catch { /* adb が起き直している */ }
     const apk = join(share, 'almanote-lite.apk')
     const now = new Set(here.filter((d) => synced(share, d)).map((d) => `${d} ${existsSync(apk) ? statSync(apk).mtimeMs : 0}`))
     for (const k of done) if (!now.has(k)) done.delete(k)
@@ -140,11 +140,21 @@ async function main(cmd = 'sync') {
     spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [join(share, 'backup')], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
     return console.log(`控え: ${join(share, 'backup')}`)
   }
+  // 自動のオン・オフ。印があれば、つないでも何もしない
+  const off = join(share, 'auto-off')
+  const auto = () => `自動で合わせる: ${existsSync(off) ? 'オフ' : 'オン'}`
+  if (cmd === 'auto') {
+    mkdirSync(share, { recursive: true })
+    if (existsSync(off)) rmSync(off)
+    else writeFileSync(off, '')
+    return console.log(auto())
+  }
   const bin = join(HOME, 'Android', 'Sdk', 'platform-tools', 'adb')
   const ADB = existsSync(bin) ? bin : 'adb'
   const run = (...a: string[]) => execFileSync(ADB, a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'] })
   const devices = () => run('devices').split('\n').slice(1).map((l) => l.split('\t')).filter((x) => x[1])
   if (cmd === 'watch') return watch(share, () => devices().filter((x) => x[1].trim() === 'device').map((x) => x[0]))
+  if (cmd === 'status') console.log(auto())
   const all = devices()
   const found = all.filter((x) => x[1].trim() === 'device')
   if (!found.length) {

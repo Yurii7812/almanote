@@ -15,6 +15,6 @@
     sh lite/install.sh        # PC に almanote-usb コマンドを置く
 
 スマホを USB でつないで `almanote-usb`（Neovim 版・Vim 版では、設定 `gT` の「スマホ（USB）」からも）。アプリが無ければ入れて、文章と添付を両方向に合わせる。
-`install.sh` の後は、前に一度合わせたスマホをつなぐだけで、自動で合わせます（新しい APK も入ります）。
+`install.sh` の後は、前に一度合わせたスマホをつなぐだけで、自動で合わせます（新しい APK も入ります）。オン・オフは `gT` の「スマホ（USB）」か `almanote-usb auto`。
 
 両方で直した所は両方残る。消した操作は伝わらない。合わせる前の PC の文章は `~/.local/share/almanote-usb/backup/` に残る。
