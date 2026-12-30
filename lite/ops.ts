@@ -5,28 +5,73 @@ import { split } from '../core/stamp.ts'
 import { filled } from '../core/text.ts'
 
 export interface Edit { lines: string[]; row: number }
-/** ジャーナルの、区切りから区切りまで。first は最初の文の行 */
-export interface Topic { from: number; to: number; first: number }
+/** ジャーナルの、区切りから区切りまで。first は最初の文の行。rule は上の区切りの行（無ければ -1）、
+ * done は「----」、id は first が入っているブロックの番号（目印の前なら 0）。Neovim 版の doc.sections と同じ */
+export interface Topic { from: number; to: number; first: number; rule: number; done: boolean; id: number }
 
 export function topics(lines: string[]): Topic[] {
   const j = doc.parse(lines).journal ?? -1
   if (j < 0) return []
   const out: Topic[] = []
-  let from = j + 1
+  let from = j + 1, mark = 0
   for (let i = j + 1; i <= lines.length; i++) {
     if (i < lines.length && !doc.isRule(lines[i])) continue
-    for (let k = from; k < i; k++) if (filled(lines[k]) && !doc.isMark(lines[k])) { out.push({ from, to: i, first: k }); break }
+    const rule = from - 1 > j && doc.isRule(lines[from - 1]) ? from - 1 : -1
+    let first = -1
+    for (let k = from; k < i; k++) {
+      const id = doc.markId(lines[k])
+      if (id !== undefined) mark = id
+      else if (first < 0 && filled(lines[k]) && !doc.isMark(lines[k])) {
+        first = k
+        out.push({ from, to: i, first, rule, done: rule >= 0 && lines[rule].includes('----'), id: mark })
+      }
+    }
     from = i + 1
   }
   return out
 }
 
-/** その話に付いている目印のうち、目次に入っている番号 */
-function tocId(lines: string[], t: Topic): number | undefined {
-  const items = new Set(doc.parse(lines).items.map((x) => x.id))
-  // 話のすぐ上（区切りの下）の目印も、その話のもの
-  for (let i = t.from; i < t.to; i++) { const id = doc.markId(lines[i]); if (id !== undefined && items.has(id)) return id }
+/** 話（topics の番号）→ その目次の行（parse の items の番号）。「----」の話と目次の行を、番号ごとに順に対応させる */
+function entries(lines: string[]): Map<number, number> {
+  const all = topics(lines), items = doc.parse(lines).items, out = new Map<number, number>()
+  for (const id of new Set(items.map((x) => x.id))) {
+    const t = items.flatMap((x, i) => (x.id === id && x.ind === '' && filled(x.text) ? [i] : []))
+    const g = all.flatMap((x, i) => (x.done && x.id === id ? [i] : []))
+    if (t.length === g.length) g.forEach((x, k) => out.set(x, t[k]))
+  }
+  // 「----」の無い話（前の版で書いた分）は、話の上の目印の番号の目次
+  all.forEach((x, i) => {
+    if (out.has(i)) return
+    for (let k = x.from; k < x.first; k++) {
+      const at = items.findIndex((it) => it.id === doc.markId(lines[k]))
+      if (at >= 0 && ![...out.values()].includes(at)) out.set(i, at)
+    }
+  })
+  return out
 }
+/** その話の目次の行 */
+export function entryOf(lines: string[], t: Topic) {
+  const i = entries(lines).get(topics(lines).findIndex((x) => x.first === t.first))
+  return i === undefined ? undefined : doc.parse(lines).items[i]
+}
+/** 目次の行ごとの、着き先の行（その話の一番上。分からなければ目印の所）と題 */
+export function tocRows(lines: string[]): [number, string][] {
+  const all = topics(lines), d = doc.parse(lines), of = new Map([...entries(lines)].map(([t, i]) => [i, all[t].first]))
+  return d.items.flatMap((it, i) => {
+    const at = of.get(i) ?? d.marks.find((m) => m.id === it.id)?.at
+    return at === undefined ? [] : [[at, it.text] as [number, string]]
+  })
+}
+/** 目次の id へのリンクの着き先（その目次の話の一番上）。表示名が同じ目次、無ければ（ブロックの番号の形でなければ）最初の目次 */
+export function tocPlace(lines: string[], id: number, label: string): number | undefined {
+  const items = doc.parse(lines).items
+  let i = items.findIndex((x) => x.id === id && x.text === label)
+  if (i < 0 && !/^\d+-\d+-\d+\(\d+\)$/.test(label)) i = items.findIndex((x) => x.id === id)
+  if (i < 0) return
+  const t = [...entries(lines)].find((x) => x[1] === i)?.[0]
+  return t === undefined ? undefined : topics(lines)[t].first
+}
+
 export const topicAt = (lines: string[], row: number): Topic | undefined => {
   const all = topics(lines)
   return [...all].reverse().find((t) => row >= t.from) ?? all[0]
@@ -34,7 +79,8 @@ export const topicAt = (lines: string[], row: number): Topic | undefined => {
 
 /** `[` `]`：前／次の区切りの話の頭へ。`{` `}`：まだ目次に入れていない話へ */
 export function move(lines: string[], row: number, dir: 1 | -1, untocOnly: boolean): number {
-  const at = topics(lines).filter((t) => !untocOnly || tocId(lines, t) === undefined).map((t) => t.first)
+  const done = untocOnly ? entries(lines) : new Map<number, number>()
+  const at = topics(lines).filter((_, i) => !done.has(i)).map((t) => t.first)
   const to = dir > 0 ? at.find((r) => r > row) : [...at].reverse().find((r) => r < row)
   return to ?? row
 }
@@ -49,29 +95,33 @@ export function headText(lines: string[], row: number): string {
   const t = l.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:[-*+#>]+|\d+[.)]) +/, '').replace(/[[\]\\]/g, '').trim()
   return [...t].slice(0, 40).join('')
 }
-/** ga / gA：カーソルの話を目次に入れる。もう入っていれば、題を直す */
+/** ga / gA：カーソルの話を目次に入れる。もう入っていれば、題を直す。番号はその話のブロックのもので、上の区切りを「----」にする */
 export function addToc(lines: string[], row: number, title?: string): Edit | undefined {
   const t = topicAt(lines, row)
   if (!t) return
-  let out = [...lines], id = tocId(lines, t), at = row
+  let out = [...lines], at = row
   const text = (title ?? headText(lines, t.first)).trim()
   if (!text) return
-  if (id === undefined) {
-    let m: number | undefined
-    for (let i = t.from; i <= t.first; i++) m = doc.markId(out[i]) ?? m
-    if (m === undefined) {
-      m = nextId(out)
-      out.splice(t.first, 0, `<a id="${m}"></a>`)
+  const all = topics(lines), n = all.findIndex((x) => x.first === t.first), had = entries(lines).get(n)
+  const items = doc.parse(out).items.map((x) => ({ id: x.id, ind: x.ind, text: x.text }))
+  if (had !== undefined) items[had].text = text
+  else {
+    let id = t.id
+    if (!id) {
+      id = nextId(out)
+      out.splice(t.first, 0, `<a id="${id}"></a>`)
       if (at >= t.first) at++
     }
-    id = m
+    if (t.rule >= 0) out[t.rule] = '----'
+    // 同じ番号の目次の中では、話の順に並べる
+    const before = all.slice(0, n).filter((x) => x.done && x.id === id).length
+    const same = items.flatMap((x, i) => (x.id === id ? [i] : []))
+    const where = same[before] ?? (same.length ? same[same.length - 1] + 1 : items.filter((x) => x.id < id).length)
+    items.splice(where, 0, { id, ind: '', text })
   }
-  const items = doc.parse(out).items.map((x) => ({ id: x.id, ind: x.ind, text: x.text }))
-  const same = items.find((x) => x.id === id)
-  if (same) same.text = text; else items.push({ id, ind: '', text })
-  const before = out.length
+  const size = out.length
   out = doc.setToc(out, items)
-  return { lines: out, row: at + out.length - before }
+  return { lines: out, row: at + out.length - size }
 }
 
 /** 上に空行が要るか。文があれば要る。区切り・見出し・目印・箇条書きの後は足さない */

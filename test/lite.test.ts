@@ -101,3 +101,18 @@ describe('名前をつけたファイル', () => {
     rmSync(root, { recursive: true })
   })
 })
+
+describe('目次の着き先', () => {
+  const day = ['# 目次', '', '- [1](#1) 前', '- [2](#2) 後', '', '# ジャーナル', '', '----', '', '<a id="1"></a>', 'あ', '', '<a id="2"></a>', 'い', '', '----', '', 'う', '', '<a id="3"></a>', 'え']
+  it('30行の目印ではなく、話の一番上', () => {
+    expect(ops.tocPlace(day, 2, '後')).toBe(17)
+    expect(ops.tocPlace(day, 1, '前')).toBe(10)
+    expect(ops.tocPlace(day, 2, '2026-12-19(2)')).toBeUndefined()
+  })
+  it('目次に入れても、別の話の題を書き換えない', () => {
+    const one = ['# 目次', '', '- [2](#2) 後', '', '# ジャーナル', '', '----', '', '<a id="1"></a>', 'あ', '', '<a id="2"></a>', 'い', '', '----', '', 'う']
+    const e = ops.addToc(one, 9, '前')!
+    expect(e.lines.filter((l) => l.startsWith('- ['))).toEqual(['- [1](#1) 前', '- [2](#2) 後'])
+    expect(ops.tocPlace(e.lines, 1, '前')).toBe(e.lines.indexOf('あ'))
+  })
+})

@@ -279,7 +279,7 @@ const state = (text: string) => EditorState.create({
         const a = (e.target as HTMLElement).closest<HTMLElement>('.cm-link')
         if (!a) return false
         e.preventDefault()
-        void follow(a.dataset.to!)
+        void follow(a.dataset.to!, a.textContent ?? '')
         return true
       },
       contextmenu(e, v) {
@@ -328,7 +328,7 @@ async function upper() {
   for (const it of d.items) {
     const r = el('div', 'item')
     const b = el('span', 'cm-link', `${it.ind}- ${it.text}`)
-    b.onclick = () => void follow(`${child}.md#${it.id}`)
+    b.onclick = () => void follow(`${child}.md#${it.id}`, it.text)
     r.append(b, button('down', '貼る', () => {
       const s = doc.sections(lines()).find((x) => x.name === child)!
       apply(ops.insertLink(lines(), editing && sectionAt() === child ? row() : s.end - 1, `[${it.text}](${child}.md#${it.id})`, kind!))
@@ -342,7 +342,7 @@ async function upper() {
 const trail: { name: string; row: number }[] = []
 const leave = () => { trail.push({ name, row: row() }); if (trail.length > 100) trail.shift() }
 async function jump(n: string, at?: number) { leave(); await load(n, at) }
-async function follow(to: string) {
+async function follow(to: string, label = '') {
   if (/^https?:/.test(to)) return Native.open(to)
   const file = /^attachments\/(.+)$/.exec(to)
   if (file) return Native.open(file[1])
@@ -353,7 +353,10 @@ async function follow(to: string) {
   if (t === null && m[1]) return say(`${n} がありません`)
   leave()
   await load(n)
-  if (m[2]) { const at = doc.target(lines(), m[2]); if (at >= 0) { goto(at); spot(at) } }
+  if (!m[2]) return
+  // 目次の番号は、その話の一番上へ
+  const at = (/^\d+$/.test(m[2]) ? ops.tocPlace(lines(), +m[2], label) : undefined) ?? doc.target(lines(), m[2])
+  if (at >= 0) { goto(at); spot(at) }
 }
 async function back(): Promise<void> {
   const p = trail.pop()
@@ -497,7 +500,7 @@ async function search(mode: 'gs' | 'gr') {
     keep('query', input.value)
     d.close()
     if (mode === 'gs') {
-      if (f.id !== undefined) return follow(`${f.name}.md#${f.id}`)
+      if (f.id !== undefined) return follow(`${f.name}.md#${f.id}`, f.title)
       await jump(f.name, f.row)
       return
     }
@@ -509,7 +512,7 @@ async function search(mode: 'gs' | 'gr') {
       const e = stamp.parse(toLines(t))
       const at = stamp.texts(e).map((x, i) => (x === text ? i : -1)).filter((i) => i >= 0).sort((a, b) => Math.abs(a - f.row!) - Math.abs(b - f.row!))[0]
       if (at === undefined) return say('中身が変わりました')
-      const r = journal.anchor(e, at)
+      const r = journal.anchor(e, ops.topicAt(stamp.texts(e), at)?.first ?? at)
       id = r.id
       await store.save(f.name, t, toText(stamp.join(r.entries)))
       if (f.name === here.name) await reread()
@@ -568,7 +571,7 @@ function inline(line: string, row: number): HTMLElement {
       d.append(i)
     } else {
       const a = el('span', 'cm-link', m[2] || to)
-      a.onclick = (e) => { e.stopPropagation(); void follow(to) }
+      a.onclick = (e) => { e.stopPropagation(); void follow(to, m[2]) }
       const col = m.index + 1
       a.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); rename(view.state.doc.line(row + 1).from + col) }
       d.append(a)
@@ -582,13 +585,8 @@ function renderChat(bottom = atBottom()) {
   if (!inChat()) return
   $('#pop').hidden = true
   const l = stamp.texts(entries), top = list.scrollTop
-  const items = doc.parse(l).items
-  /** 目次に入っている話の題（行の番号 → 題） */
-  const heads = new Map<number, string>()
-  for (const it of items) {
-    const at = l.findIndex((x) => doc.markId(x) === it.id)
-    if (at >= 0) heads.set(at, it.text)
-  }
+  /** 目次に入っている話の題（話の一番上の行 → 題） */
+  const heads = ops.tocRows(l)
   const out: HTMLElement[] = []
   let from = l.indexOf(doc.JOURNAL)
   for (const b of journal.bubbles(entries)) {
@@ -673,7 +671,7 @@ async function send() {
         await store.editDay(p.day, (e) => {
           const b = journal.find(e, p.reply!)
           if (!b) throw new Error('元の文が変わっています')
-          const r = journal.anchor(e, b.from)
+          const r = journal.anchor(e, ops.topicAt(stamp.texts(e), b.from)?.first ?? b.from)
           id = r.id
           return r.entries
         })
@@ -708,8 +706,7 @@ function contents(b: journal.Bubble, named: boolean) {
   if (!named) return void add()
   const l = lines(), t = ops.topicAt(l, b.from)
   if (!t) return
-  const marks = new Set(l.slice(t.from, t.to).map((x) => doc.markId(x)))
-  ask('目次の題', doc.parse(l).items.find((x) => marks.has(x.id))?.text ?? '', [['done', (v) => void add(v || undefined)]])
+  ask('目次の題', ops.entryOf(l, t)?.text ?? '', [['done', (v) => void add(v || undefined)]])
 }
 /** ← [ ]/{ } → */
 function mover() {
@@ -790,7 +787,7 @@ async function note() {
   const mark = (l: string[]) => {
     const at = l.lastIndexOf(link), j = doc.parse(l).journal
     if (j === undefined || at < j) return l
-    const r = doc.anchor(l, at)
+    const r = doc.anchor(l, ops.topicAt(l, at)?.first ?? at)
     back = `[${from}(${r.id.slice(1)})](${from}.md#${r.id})`
     return r.lines
   }
@@ -814,8 +811,7 @@ function pageContents(named: boolean) {
   const v = view_(), j = doc.parse(v.lines).journal, t = ops.topicAt(v.lines, v.row)
   if (j === undefined || v.row <= j || !t) return say('本文の中で使います')
   if (!named) return add()
-  const marks = new Set(v.lines.slice(t.from, t.to).map((x) => doc.markId(x)))
-  ask('目次の題', doc.parse(v.lines).items.find((x) => marks.has(x.id))?.text ?? '', [['done', (x) => add(x || undefined)]])
+  ask('目次の題', ops.entryOf(v.lines, t)?.text ?? '', [['done', (x) => add(x || undefined)]])
 }
 /** 添付が置けた（Java から呼ばれる）。吹き出しでは、そのまま1つの吹き出しになる */
 function attached(file: string) {
