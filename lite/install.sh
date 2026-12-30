@@ -15,5 +15,5 @@ if command -v systemctl >/dev/null && systemctl --user show-environment >/dev/nu
   systemctl --user daemon-reload
   systemctl --user enable -q almanote-usb.service
   systemctl --user restart almanote-usb.service
-  echo "つないだら自動で合わせます（やめる: systemctl --user disable --now almanote-usb）"
+  echo "つないだら自動で合わせます（オン・オフ: almanote-usb auto）"
 fi
