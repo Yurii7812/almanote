@@ -90,6 +90,49 @@ function vaultDir(): string {
 }
 
 /** almanote-usb [status | install | backup]。何も付けなければ合わせる */
+/** そのスマホと合わせたことがあれば、その目印の場所 */
+const synced = (share: string, serial: string) => ['synced', 'index'].map((f) => join(share, serial, f)).find((f) => existsSync(f))
+
+/** 手で合わせるのと自動で合わせるのが、重ならないように */
+function lock(share: string): () => void {
+  mkdirSync(share, { recursive: true })
+  const at = join(share, 'lock')
+  const busy = () => {
+    try { process.kill(+readFileSync(at, 'utf8'), 0); return true } catch { return false }
+  }
+  if (existsSync(at) && busy()) throw new Error('いま合わせているところです。少し待ってください')
+  writeFileSync(at, String(process.pid))
+  return () => rmSync(at, { force: true })
+}
+
+/** USB につないだら合わせる。新しい APK を置いた時は入れる。
+ * 前に一度合わせたスマホだけ（知らないスマホに、日記を全部コピーしない） */
+async function watch(share: string, adbs: () => string[]) {
+  const done = new Set<string>()
+  for (;;) {
+    let here: string[] = []
+    try { here = adbs() } catch { /* adb が起き直している */ }
+    const apk = join(share, 'almanote-lite.apk')
+    const now = new Set(here.filter((d) => synced(share, d)).map((d) => `${d} ${existsSync(apk) ? statSync(apk).mtimeMs : 0}`))
+    for (const k of done) if (!now.has(k)) done.delete(k)
+    for (const k of now) {
+      if (done.has(k)) continue
+      let ok = true, message = ''
+      try {
+        message = execFileSync(process.execPath, [process.argv[1]], { encoding: 'utf8', env: { ...process.env, ANDROID_SERIAL: k.split(' ')[0] }, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      } catch (e) {
+        ok = false
+        message = String((e as { stderr?: string }).stderr || (e as Error).message).trim()
+      }
+      console.log(message)
+      try { execFileSync('notify-send', ['-a', 'almanote', ok ? 'スマホと合わせました' : 'スマホと合わせられません', message], { stdio: 'ignore' }) } catch { /* 知らせる道具が無い */ }
+      // 失敗した時も、つなぎ直すまで繰り返さない
+      done.add(k)
+    }
+    await new Promise((r) => setTimeout(r, 3000))
+  }
+}
+
 async function main(cmd = 'sync') {
   const share = join(process.env.XDG_DATA_HOME || join(HOME, '.local', 'share'), 'almanote-usb')
   if (cmd === 'backup') {
@@ -100,7 +143,9 @@ async function main(cmd = 'sync') {
   const bin = join(HOME, 'Android', 'Sdk', 'platform-tools', 'adb')
   const ADB = existsSync(bin) ? bin : 'adb'
   const run = (...a: string[]) => execFileSync(ADB, a, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 600_000, stdio: ['ignore', 'pipe', 'pipe'] })
-  const all = run('devices').split('\n').slice(1).map((l) => l.split('\t')).filter((x) => x[1])
+  const devices = () => run('devices').split('\n').slice(1).map((l) => l.split('\t')).filter((x) => x[1])
+  if (cmd === 'watch') return watch(share, () => devices().filter((x) => x[1].trim() === 'device').map((x) => x[0]))
+  const all = devices()
   const found = all.filter((x) => x[1].trim() === 'device')
   if (!found.length) {
     throw new Error(all.length ? 'スマホの画面で、USB デバッグを「許可」してください' : 'スマホが見つかりません。USB でつないで、USB デバッグを許可してください')
@@ -115,22 +160,32 @@ async function main(cmd = 'sync') {
   if (cmd === 'status') {
     console.log(`スマホ: つながっています（${adb('shell', 'getprop ro.product.model').trim()}）`)
     console.log(`アプリ: ${!have ? '入っていません' : old ? '新しい版があります' : '入っています'}`)
-    const at = join(share, serial, 'index')
-    console.log(`最後に合わせた: ${existsSync(at) ? statSync(at).mtime.toLocaleString('ja-JP') : 'まだありません'}`)
+    const at = synced(share, serial)
+    console.log(`最後に合わせた: ${at ? statSync(at).mtime.toLocaleString('ja-JP') : 'まだありません'}`)
     return
   }
+  const unlock = lock(share)
+  process.on('exit', unlock)
   // 入っていなければ入れる。新しい版を置いていれば入れ直す（中のノートは残る）
   if (old) {
     console.log('スマホに almanote lite を入れています…')
     adb('install', '-r', apk)
     console.log('入れました')
   } else if (!have) throw new Error('入れる APK がありません（sh lite/install.sh）')
-  if (!have) adb('shell', `am start -n ${PKG}/.Main`)
   if (cmd === 'install') {
     if (!old) console.log('もう新しい版が入っています')
     return
   }
-  adb('shell', `mkdir -p ${q(`${FAR}/attachments`)}`)
+  // ノートのフォルダは、アプリに作らせる。USB 側が先に作ると、アプリから読み書きできなくなる
+  const owner = () => adb('shell', `stat -c %U ${q(`${FAR}/attachments`)} 2>/dev/null || true`).trim()
+  if (owner() === 'shell') adb('shell', `mv ${q(FAR)} ${q(`${FAR}-old-${Date.now()}`)}`)
+  if (!owner()) {
+    adb('shell', `am force-stop ${PKG}; am start -n ${PKG}/.Main`)
+    for (let i = 0; !owner(); i++) {
+      if (i > 30) throw new Error('スマホで almanote lite を一度開いてから、もう一度実行してください')
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+  }
   /** スマホの中のハッシュ */
   const far = () => new Map(adb('shell', `cd ${q(FAR)} && find . -type f ! -name '.*' -exec sha256sum {} +`).split('\n').filter(Boolean)
     .map((l) => [l.slice(66).replace(/^\.\//, ''), l.slice(0, 64)]))
@@ -160,6 +215,8 @@ async function main(cmd = 'sync') {
         adb('shell', `mv ${q(part)} ${q(`${FAR}/${f}`)}`)
       }
       done()
+      mkdirSync(join(share, serial), { recursive: true })
+      writeFileSync(join(share, serial, 'synced'), '')
       console.log(`合わせました（スマホへ ${changed.length} 件）`)
       return
     } finally { rmSync(tmp, { recursive: true, force: true }) }

@@ -1,14 +1,16 @@
-// almanote の小さい版（スマホ）の画面。Vim 版の動きを、ボタンにしたもの
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+// almanote の小さい版（スマホ）の画面。日のジャーナルは吹き出し、ほかは文章（閲覧／編集）。Vim 版の動きを、アイコンにしたもの
+import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands'
 import { EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view'
 import * as dates from '../core/dates.ts'
+import * as journal from '../core/journal.ts'
 import * as doc from '../core/doc.ts'
 import type { Files } from '../core/host.ts'
 import * as stamp from '../core/stamp.ts'
 import { Store } from '../core/store.ts'
 import { filled, toLines, toText } from '../core/text.ts'
 import { inner } from './files.ts'
+import { svg, type Name } from './icons.ts'
 import * as ops from './ops.ts'
 
 declare const Native: {
@@ -33,8 +35,11 @@ const el = (tag: string, cls = '', text = '') => {
   if (text) e.textContent = text
   return e
 }
-const button = (text: string, f: () => void, cls = '') => {
-  const b = el('button', cls, text) as HTMLButtonElement
+/** アイコンのボタン。label は読み上げ用で、画面には出さない */
+const button = (icon: Name | { text: string }, label: string, f: () => void, cls = '') => {
+  const b = el('button', cls) as HTMLButtonElement
+  b.append(typeof icon === 'string' ? svg(icon) : icon.text)
+  b.setAttribute('aria-label', label)
   // 押してもキーボードを閉じない
   b.addEventListener('mousedown', (e) => e.preventDefault())
   b.onclick = f
@@ -57,6 +62,10 @@ let base: string | null = null
 let entries: stamp.Entry[] = []
 let dirty = false
 let loading = false
+/** 日は吹き出し（chat）か文章（page）。ほかは文章 */
+let chat = true
+/** 文章を直しているか */
+let editing = false
 let saveTimer = 0
 let queue: Promise<unknown> = Promise.resolve()
 
@@ -103,6 +112,7 @@ function apply(e: ops.Edit) {
 
 async function load(n: string, at?: number) {
   await save()
+  if (n !== name) { editing = false; chat = true; context = undefined }
   name = n
   const text = await store.read(n)
   base = text
@@ -114,10 +124,32 @@ async function load(n: string, at?: number) {
   show(full.length && full[full.length - 1] !== '' ? [...full, ''] : full, at)
   if (at === undefined) goto(view.state.doc.lines - 1)
   if (text !== null && full.join('\n') !== stamp.texts(entries).join('\n')) dirty = true
-  title()
+  layout()
+  renderChat(true)
+  if (at !== undefined) spot(at)
   await upper()
 }
-
+/** 外（USB で合わせた後など）で変わっていたら、見ている所を動かさずに入れ直す */
+async function reread() {
+  await save()
+  if (dirty || await store.read(name) === base) return
+  const was = row(), line = lines()[was]
+  const scroll = view.scrollDOM.scrollTop, top = $('#chat').scrollTop
+  const bottom = atBottom()
+  const t = await store.read(name)
+  base = t
+  entries = stamp.parse(t === null ? await fresh(name) : toLines(t))
+  const l = await children(name, stamp.texts(entries))
+  // カーソルは、同じ文の行へ
+  const same = l.map((x, i) => (x === line ? i : -1)).filter((i) => i >= 0).sort((a, b) => Math.abs(a - was) - Math.abs(b - was))[0]
+  show(l.at(-1) !== '' ? [...l, ''] : l)
+  goto(same ?? l.length - 1)
+  view.scrollDOM.scrollTop = scroll
+  renderChat(bottom)
+  if (!bottom) $('#chat').scrollTop = top
+  shown = ''
+  await upper()
+}
 function save(): Promise<unknown> {
   clearTimeout(saveTimer)
   queue = queue.then(async () => {
@@ -141,9 +173,10 @@ function save(): Promise<unknown> {
       entries = stamp.parse(toLines(c.after))
       // 合わせた中身が画面と違う時は、入れ直す
       if (c.after !== text && !dirty) show(stamp.texts(entries), row())
+      renderChat()
     } catch (e) {
       dirty = true
-      say(`保存できませんでした: ${(e as Error).message}`)
+      say(`保存できません: ${(e as Error).message}`)
     }
   })
   return queue
@@ -175,20 +208,29 @@ class Images extends WidgetType {
     return i
   }
 }
+class Link extends WidgetType {
+  constructor(readonly text: string, readonly to: string) { super() }
+  eq(o: Link) { return o.text === this.text && o.to === this.to }
+  toDOM() {
+    const a = el('span', 'cm-link', this.text)
+    a.dataset.to = this.to
+    return a
+  }
+  ignoreEvent() { return false }
+}
 const hide = Decoration.replace({})
 function decorate(s: EditorState): DecorationSet {
   const out: Range<Decoration>[] = []
   const all = s.doc.toString().split('\n')
   const { yaml } = doc.head(all)
-  const cur = s.doc.lineAt(s.selection.main.head).number
-  const journal = all.indexOf(doc.JOURNAL)
+  const at = all.indexOf(doc.JOURNAL)
   for (let n = 1; n <= s.doc.lines; n++) {
     const line = s.doc.line(n), t = line.text
     // YAML と目印は見せない
-    if (n <= yaml || doc.isMark(t)) { if (n !== cur) out.push(Decoration.line({ class: 'cm-hidden' }).range(line.from)); continue }
+    if (n <= yaml || doc.isMark(t)) { out.push(Decoration.line({ class: 'cm-hidden' }).range(line.from)); continue }
     if (t.startsWith('#')) out.push(Decoration.line({ class: 'cm-head' }).range(line.from))
     if (doc.isRule(t)) out.push(Decoration.line({ class: 'cm-rule' }).range(line.from))
-    const it = journal < 0 || n - 1 < journal ? doc.item(t) : undefined
+    const it = at < 0 || n - 1 < at ? doc.item(t) : undefined
     if (it) {
       const a = line.from + it.ind.length + 2
       out.push(hide.range(a, line.from + t.length - it.text.length))
@@ -196,13 +238,9 @@ function decorate(s: EditorState): DecorationSet {
       continue
     }
     for (const m of t.matchAll(/(!?)\[([^\]]*)\]\(([^)]*)\)/g)) {
-      const from = line.from + m.index, to = from + m[0].length, file = /^attachments\/(.+)$/.exec(m[3])?.[1]
-      if (m[1] && file) out.push(Decoration.widget({ widget: new Images(file), side: 1 }).range(line.to))
-      // カーソルのある行は、書いたままを見せる
-      if (n === cur || !m[2]) continue
-      const a = from + m[1].length + 1, b = a + m[2].length
-      out.push(hide.range(from, a), hide.range(b, to))
-      out.push(Decoration.mark({ class: 'cm-link', attributes: { 'data-to': m[3] } }).range(a, b))
+      const from = line.from + m.index, file = /^attachments\/(.+)$/.exec(m[3])?.[1]
+      const image = m[1] && file
+      out.push(Decoration.replace({ widget: image ? new Images(file) : new Link(m[2] || m[3], m[3]) }).range(from, from + m[0].length))
     }
   }
   return Decoration.set(out, true)
@@ -210,8 +248,8 @@ function decorate(s: EditorState): DecorationSet {
 const refresh = StateEffect.define<null>()
 const deco = StateField.define<DecorationSet>({
   create: decorate,
-  update: (d, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refresh)) ? decorate(tr.state) : d),
-  provide: (f) => EditorView.decorations.from(f),
+  update: (d, tr) => (tr.docChanged || tr.effects.some((e) => e.is(refresh)) ? decorate(tr.state) : d),
+  provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((v) => v.state.field(f).update({ filter: (_a, _b, x) => !!x.spec.widget })) ],
 })
 
 /** 見えない行（YAML・目印）は、ひとかたまりとして飛び越える。知らないうちに中を直さない */
@@ -229,19 +267,25 @@ const state = (text: string) => EditorState.create({
   doc: text,
   extensions: [
     history(), keymap.of([...defaultKeymap, ...historyKeymap]), EditorView.lineWrapping, deco, skip,
+    EditorView.editable.of(editing),
     EditorView.updateListener.of((u) => {
       if (u.docChanged) touched()
-      if (u.selectionSet) void upper()
+      if (u.selectionSet && editing) void upper()
     }),
     EditorView.domEventHandlers({
-      click(e, v) {
+      // 直している時も、リンクは押せば飛ぶ。長く押すと名前を直す
+      click(e) {
         const a = (e.target as HTMLElement).closest<HTMLElement>('.cm-link')
         if (!a) return false
-        // 直している行のリンクは、開かない
-        const at = v.posAtDOM(a)
-        if (v.hasFocus && v.state.doc.lineAt(at).number === v.state.doc.lineAt(v.state.selection.main.head).number) return false
         e.preventDefault()
         void follow(a.dataset.to!)
+        return true
+      },
+      contextmenu(e, v) {
+        const a = (e.target as HTMLElement).closest<HTMLElement>('.cm-link')
+        if (!a || !editing) return false
+        e.preventDefault()
+        rename(v.posAtDOM(a))
         return true
       },
     }),
@@ -250,11 +294,15 @@ const state = (text: string) => EditorState.create({
 let view: EditorView
 
 // ---------------------------------------------------------------- 上の段（週から上：下の段の中身）
-/** カーソルのある見出しの名前 */
+/** 上の段に出している下の段。選んでいなければ、カーソルか今日のある見出し */
+let context: string | undefined
 function sectionAt(): string | undefined {
-  const r = row()
   const s = doc.sections(lines())
-  return ([...s].reverse().find((x) => x.at <= r) ?? s[0])?.name
+  if (editing) return ([...s].reverse().find((x) => x.at <= row()) ?? s[0])?.name
+  if (context && s.some((x) => x.name === context)) return context
+  let t: string | undefined = dates.today()
+  while (t && !s.some((x) => x.name === t)) t = dates.parent(t)
+  return t ?? s.at(-1)?.name
 }
 let shown = ''
 async function upper() {
@@ -268,7 +316,11 @@ async function upper() {
   if (!child) return
   const t = await store.read(child)
   if (shown !== key) return
-  box.append(button(`${dates.title(child)} を開く`, () => void jump(child), 'open'))
+  const all = doc.sections(lines()).map((x) => x.name), i = all.indexOf(child)
+  const turn = (d: number) => { const to = all[i + d]; if (to) { context = to; const s = doc.sections(lines()).find((x) => x.name === to)!; if (editing) goto(s.at); void upper() } }
+  const bar = el('div', 'open')
+  bar.append(button('back', '前', () => turn(-1)), button({ text: dates.title(child) }, '開く', () => void jump(child), 'name'), button('next', '次', () => turn(1)))
+  box.append(bar)
   if (t === null) return
   const l = stamp.texts(stamp.parse(toLines(t)))
   const d = doc.parse(l)
@@ -276,7 +328,10 @@ async function upper() {
     const r = el('div', 'item')
     const b = el('span', 'cm-link', `${it.ind}- ${it.text}`)
     b.onclick = () => void follow(`${child}.md#${it.id}`)
-    r.append(b, button('貼る', () => apply(ops.insertLink(lines(), row(), `[${it.text}](${child}.md#${it.id})`, kind!))))
+    r.append(b, button('down', '貼る', () => {
+      const s = doc.sections(lines()).find((x) => x.name === child)!
+      apply(ops.insertLink(lines(), editing && sectionAt() === child ? row() : s.end - 1, `[${it.text}](${child}.md#${it.id})`, kind!))
+    }))
     box.append(r)
   }
   for (const s of l.slice(d.journal === undefined ? doc.head(l).last : d.journal + 1)) if (!doc.isMark(s)) box.append(el('div', 'line', readable(s) || ' '))
@@ -297,7 +352,7 @@ async function follow(to: string) {
   if (t === null && m[1]) return say(`${n} がありません`)
   leave()
   await load(n)
-  if (m[2]) { const at = doc.target(lines(), m[2]); if (at >= 0) goto(at) }
+  if (m[2]) { const at = doc.target(lines(), m[2]); if (at >= 0) { goto(at); spot(at) } }
 }
 async function back(): Promise<void> {
   const p = trail.pop()
@@ -307,6 +362,38 @@ function title() {
   const k = dates.kind(name)
   $('#title').textContent = k === 'note' ? name : k === 'day' ? dates.title(name) : k === 'week' ? `${+name.slice(5, 7)}月 ${dates.label(name)}` : dates.title(name)
   for (const b of document.querySelectorAll<HTMLButtonElement>('#levels button')) b.classList.toggle('on', b.dataset.kind === k)
+}
+const inChat = () => chat && dates.kind(name) === 'day'
+/** 今の形に合わせて、出す物を切り替える */
+function layout() {
+  title()
+  const day = dates.kind(name) === 'day'
+  $('#chat').hidden = !inChat()
+  $('#dock').hidden = !inChat()
+  $('#editor').hidden = inChat()
+  $('#bar').hidden = inChat() || !editing
+  $('#menu').hidden = true
+  $('#pop').hidden = true
+  const side = $<HTMLButtonElement>('#side'), pen = $<HTMLButtonElement>('#pen')
+  side.hidden = !day
+  side.replaceChildren(svg(chat ? 'list' : 'chat'))
+  pen.hidden = inChat()
+  pen.replaceChildren(svg(editing ? 'eye' : 'edit'))
+  $<HTMLButtonElement>('#back').style.visibility = trail.length ? '' : 'hidden'
+}
+function setEditing(on: boolean) {
+  const at = row(), scroll = view.scrollDOM.scrollTop
+  editing = on
+  loading = true
+  view.setState(state(view.state.doc.toString()))
+  loading = false
+  goto(at)
+  view.scrollDOM.scrollTop = scroll
+  layout()
+  shown = ''
+  void upper()
+  if (on) view.focus()
+  else void save()
 }
 /** 日・週・月・年の切り替え。今見ている所の、上か下へ */
 async function level(kind: dates.Kind) {
@@ -342,14 +429,15 @@ async function step(dir: 1 | -1) {
 }
 
 // ---------------------------------------------------------------- 聞く
-function ask(label: string, value: string, buttons: [string, (v: string) => void][]) {
+function ask(label: string, value: string, buttons: [Name, (v: string) => void][]) {
   const d = $<HTMLDialogElement>('#ask')
   const i = el('input') as HTMLInputElement
   i.value = value
+  i.setAttribute('aria-label', label)
   const row_ = el('div', 'row')
-  for (const [t, f] of buttons) row_.append(button(t, () => { d.close(); f(i.value.trim()) }))
-  row_.append(button('やめる', () => d.close()))
-  d.replaceChildren(el('p', '', label), i, row_)
+  row_.append(button('close', 'やめる', () => d.close()))
+  for (const [icon, f] of [...buttons].reverse()) row_.append(button(icon, label, () => { d.close(); f(i.value.trim()) }))
+  d.replaceChildren(i, row_)
   i.onkeydown = (e) => { if (e.key === 'Enter') { d.close(); buttons[0][1](i.value.trim()) } }
   d.showModal()
   i.focus()
@@ -394,13 +482,12 @@ async function search(mode: 'gs' | 'gr') {
   await save()
   const d = $<HTMLDialogElement>('#search'), here = { name, row: row() }
   const files_ = await all()
-  const other = mode === 'gs' ? '本文' : '区切り'
   let toc = keep(`tab-${mode}`) === 'toc'
   const input = el('input') as HTMLInputElement
-  input.placeholder = mode === 'gs' ? '探す' : 'リンクする所を探す'
+  input.setAttribute('aria-label', mode === 'gs' ? '探す' : 'リンクする所を探す')
   const tabs = el('div', 'row'), list = el('div', 'list')
-  const a = button(other, () => pick(false)), b = button('目次', () => pick(true))
-  tabs.append(a, b, button('閉じる', () => d.close()))
+  const a = button('text', mode === 'gs' ? '本文' : '区切り', () => pick(false)), b = button('list', '目次', () => pick(true))
+  tabs.append(a, b, el('span', 'grow'), button('close', '閉じる', () => d.close()))
   let items: Found[] = []
   function pick(t: boolean) {
     toc = t
@@ -415,7 +502,8 @@ async function search(mode: 'gs' | 'gr') {
     d.close()
     if (mode === 'gs') {
       if (f.id !== undefined) return follow(`${f.name}.md#${f.id}`)
-      return jump(f.name, f.row)
+      await jump(f.name, f.row)
+      return
     }
     const [, l] = files_.find((x) => x[0] === f.name)!
     // 相手の日に、まだ目印が無ければ付ける
@@ -426,10 +514,12 @@ async function search(mode: 'gs' | 'gr') {
         const e = stamp.parse(toLines(t))
         let k = 0
         await store.save(f.name, t, toText(stamp.join(marked.map((x) => (k < e.length && e[k].t === x ? e[k++] : { t: x })))))
-        if (f.name === here.name) await load(here.name, here.row)
+        if (f.name === here.name) await reread()
       }
     }
-    apply(ops.insertLink(lines(), here.row, `[${f.title ?? `${f.name}(${f.id})`}](${f.name}.md#${f.id})`, dates.kind(name)!))
+    const link = `[${f.title ?? `${f.name}(${f.id})`}](${f.name}.md#${f.id})`
+    if (inChat()) type(link)
+    else apply(ops.insertLink(lines(), here.row, link, dates.kind(name)!))
   }
   function render() {
     const words = input.value.toLowerCase().split(/[\s　]+/).filter(Boolean)
@@ -440,7 +530,6 @@ async function search(mode: 'gs' | 'gr') {
       r.onclick = () => void choose(f)
       return r
     }))
-    if (!hits.length) list.append(el('p', '', '見つかりません'))
   }
   input.oninput = render
   input.value = ''
@@ -449,117 +538,285 @@ async function search(mode: 'gs' | 'gr') {
   pick(toc)
 }
 
-// ---------------------------------------------------------------- ボタン
-function toBlock() {
-  const t = ops.topicAt(lines(), row())
-  if (dates.kind(name) === 'day' && !t) return say('ジャーナルにまだ何も書いてありません')
-  return t
+// ---------------------------------------------------------------- 吹き出し
+/** 書いている途中の相手（返信・直す） */
+let pending: { reply?: journal.Bubble; edit?: journal.Bubble; day: string } | undefined
+/** 移動した先の行。指で動かしたら忘れる */
+let focus: number | undefined
+const box = () => $<HTMLTextAreaElement>('#text')
+const atBottom = () => { const c = $('#chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 60 }
+function type(text: string) {
+  const t = box()
+  t.setRangeText(text, t.selectionStart, t.selectionEnd, 'end')
+  grow()
+  t.focus()
 }
-function replyHere() {
-  const k = dates.kind(name)!
-  let l = lines(), link: string
-  if (k === 'day') {
-    if (!toBlock()) return
-    const b = ops.blockAt(l, row())
-    if (b.id === undefined) return
-    l = b.lines
-    link = `[${name}(${b.id})](${name}.md#${b.id})`
-  } else link = `[${dates.label(name)}](${name}.md)`
-  const today = dates.today()
-  if (name === today) return apply(ops.reply(l, link))
-  apply({ lines: l, row: row() }) // 相手に付けた目印を残す
-  void (async () => {
-    await jump(today)
-    apply(ops.reply(lines(), link))
-    view.focus()
-  })()
+function grow() {
+  const t = box()
+  t.style.height = 'auto'
+  t.style.height = `${Math.min(160, t.scrollHeight)}px`
+  keep('draft', t.value)
 }
-function contents(named: boolean) {
-  if (dates.kind(name) !== 'day') return say('目次は、日のファイルで使います')
-  const at = row(), t = toBlock()
+/** 吹き出しの中の1行。リンクと画像は押せる */
+function inline(line: string): HTMLElement {
+  const d = el('div', 'bline')
+  let at = 0
+  for (const m of line.matchAll(/(!?)\[([^\]]*)\]\(([^)]*)\)|https?:\/\/[^\s)]+/g)) {
+    d.append(line.slice(at, m.index))
+    at = m.index + m[0].length
+    const to = m[3] ?? m[0], file = /^attachments\/(.+)$/.exec(to)?.[1]
+    if (m[1] && file) {
+      const i = new Images(file).toDOM()
+      i.onclick = (e) => { e.stopPropagation(); Native.open(file) }
+      d.append(i)
+    } else {
+      const a = el('span', 'cm-link', m[2] || to)
+      a.onclick = (e) => { e.stopPropagation(); void follow(to) }
+      d.append(a)
+    }
+  }
+  d.append(line.slice(at) || (at ? '' : ' '))
+  return d
+}
+function renderChat(bottom = atBottom()) {
+  const list = $('#chat')
+  if (!inChat()) return
+  $('#pop').hidden = true
+  const l = stamp.texts(entries), top = list.scrollTop
+  const items = doc.parse(l).items
+  /** 目次に入っている話の題（行の番号 → 題） */
+  const heads = new Map<number, string>()
+  for (const it of items) {
+    const at = l.findIndex((x) => doc.markId(x) === it.id)
+    if (at >= 0) heads.set(at, it.text)
+  }
+  const out: HTMLElement[] = []
+  let from = l.indexOf(doc.JOURNAL)
+  for (const b of journal.bubbles(entries)) {
+    for (const [at, t] of heads) {
+      if (at <= from || at >= b.to) continue
+      const h = el('div', 'topic')
+      h.append(svg('list', 14), t)
+      h.onclick = () => { chat = false; layout() }
+      out.push(h)
+    }
+    from = b.to - 1
+    if (b.kind === 'rule') { const r = el('hr', 'sep'); r.dataset.from = String(b.from); out.push(r); continue }
+    const d = el('div', 'bubble')
+    d.dataset.from = String(b.from)
+    b.lines.forEach((line, i) => {
+      const x = inline(line)
+      if (i === 0 && b.quote) x.className = 'quote'
+      d.append(x)
+    })
+    if (b.time) d.append(el('time', '', b.time.slice(11, 16)))
+    d.onclick = () => actions(d, b)
+    out.push(d)
+  }
+  list.replaceChildren(...out)
+  list.scrollTop = bottom ? list.scrollHeight : top
+}
+/** 行のある吹き出しを見える所へ。ジャーナルより上の行なら、文章で見せる */
+function spot(at: number) {
+  if (dates.kind(name) !== 'day') return
+  const j = lines().indexOf(doc.JOURNAL)
+  if (j < 0 || at <= j) { chat = false; layout(); goto(at); return }
+  if (!chat) { chat = true; if (editing) setEditing(false); layout(); renderChat() }
+  const all = [...document.querySelectorAll<HTMLElement>('#chat [data-from]')]
+  const to = [...all].reverse().find((x) => +x.dataset.from! <= at) ?? all[0]
+  if (!to) return
+  to.scrollIntoView({ block: 'start' })
+  to.classList.add('lit')
+  setTimeout(() => to.classList.remove('lit'), 900)
+}
+/** 吹き出しを押した時の、小さいアイコン */
+function actions(d: HTMLElement, b: journal.Bubble) {
+  const pop = $('#pop')
+  if (!pop.hidden && pop.dataset.from === String(b.from)) { pop.hidden = true; return }
+  const close = (f: () => void) => () => { pop.hidden = true; f() }
+  pop.replaceChildren(
+    button('reply', '返信', close(() => wait({ reply: b, day: name }))),
+    button('tocadd', '目次に入れる', close(() => contents(b, true))),
+    button('tochead', '書き出しで目次に', close(() => contents(b, false))),
+    button('edit', '直す', close(() => wait({ edit: b, day: name }))),
+  )
+  pop.dataset.from = String(b.from)
+  pop.hidden = false
+  const r = d.getBoundingClientRect(), top = $('#chat').getBoundingClientRect().top
+  pop.style.top = `${Math.max(top, r.top - pop.offsetHeight - 4)}px`
+}
+/** 返信・直すを始める／やめる */
+function wait(p?: typeof pending) {
+  const was = pending
+  pending = p
+  const chip = $('#chip')
+  chip.hidden = !p
+  if (p) {
+    const b = (p.reply ?? p.edit)!
+    chip.replaceChildren(svg(p.reply ? 'reply' : 'edit', 16), el('span', '', readable(b.lines.join(' '))), button('close', 'やめる', () => wait()))
+    if (p.edit) box().value = b.lines.join('\n')
+    box().focus()
+  } else if (was?.edit) box().value = ''
+  grow()
+}
+async function send() {
+  const text = box().value
+  const p = pending
+  if (!text.trim() && !p?.edit) return
+  try {
+    if (p?.edit) {
+      await store.editDay(p.day, (e) => { const b = journal.find(e, p.edit!); if (!b) throw new Error('元の文が変わっています'); return journal.replaceBubble(e, b, text) })
+    } else {
+      let body = text
+      if (p?.reply) {
+        // 相手に目印が無ければ付けて、リンクを上に置く
+        let id: number | undefined
+        await store.editDay(p.day, (e) => journal.withLines(e, (l) => {
+          const b = journal.find(e, p.reply!)
+          if (!b) throw new Error('元の文が変わっています')
+          const r = ops.blockAt(l, b.from)
+          id = r.id
+          return r.lines.length === l.length ? l : r.lines
+        }))
+        body = `[${p.day}(${id})](${p.day}.md#${id})\n${text}`
+      }
+      const day = p?.reply ? dates.today() : name
+      await store.editDay(day, (e) => journal.append(e, body, dates.stampNow()))
+      if (day !== name) await jump(day)
+    }
+  } catch (e) { return say((e as Error).message) }
+  box().value = ''
+  wait()
+  await reread()
+  if (!p?.edit) $('#chat').scrollTop = $('#chat').scrollHeight
+}
+/** ga / gA */
+function contents(b: journal.Bubble, named: boolean) {
+  const day = name
+  const add = async (title?: string) => {
+    let changed: [number, string, string][] = []
+    await store.editDay(day, (e) => journal.withLines(e, (l) => {
+      const now = journal.find(e, b)
+      const r = now && ops.addToc(l, now.from, title)
+      if (!r) return l
+      const before = ops.titles(l)
+      changed = [...ops.titles(r.lines)].flatMap(([id, t]) => (before.has(id) && before.get(id) !== t ? [[id, before.get(id)!, t] as [number, string, string]] : []))
+      return r.lines
+    }))
+    if (changed.length) await quotes(day, changed)
+    await reread()
+  }
+  if (!named) return void add()
+  const l = lines(), t = ops.topicAt(l, b.from)
   if (!t) return
-  if (!named) { const e = ops.addToc(lines(), at); return e && apply(e) }
-  const marks = new Set(lines().slice(t.from, t.to).map((x) => doc.markId(x)))
-  const had = doc.parse(lines()).items.find((x) => marks.has(x.id))?.text
-  ask('目次の題', had ?? '', [
-    ['入れる', (v) => { const e = ops.addToc(lines(), at, v || undefined); if (e) apply(e) }],
-    ['書き出しのまま', () => { const e = ops.addToc(lines(), at); if (e) apply(e) }],
-  ])
+  const marks = new Set(l.slice(t.from, t.to).map((x) => doc.markId(x)))
+  ask('目次の題', doc.parse(l).items.find((x) => marks.has(x.id))?.text ?? '', [['done', (v) => void add(v || undefined)]])
 }
-function rename() {
-  const at = row(), l = lines(), line = l[at] ?? ''
-  const it = at < l.indexOf(doc.JOURNAL) ? doc.item(line) : undefined
-  if (it) return ask('目次の題', it.text, [['直す', (v) => { if (v) apply({ lines: l.with(at, doc.itemLine(it.id, it.ind, v)), row: at }) }]])
-  const col = view.state.selection.main.head - view.state.doc.line(at + 1).from
-  const links = [...line.matchAll(/(?<!!)\[([^\]]*)\]\(([^)]*)\)/g)]
+/** ← [ ]/{ } → */
+function mover() {
+  let untoc = keep('braces') === '1'
+  const mode = button({ text: '' }, '移り方', () => { untoc = !untoc; keep('braces', untoc ? '1' : '0'); label() }, 'mode')
+  const label = () => { mode.textContent = untoc ? '{ }' : '[ ]' }
+  label()
+  const move = (dir: 1 | -1) => {
+    const list = $('#chat'), top = list.getBoundingClientRect().top
+    const seen = [...list.querySelectorAll<HTMLElement>('[data-from]')].find((x) => x.getBoundingClientRect().bottom > top + 8)
+    const here = focus ?? (atBottom() && dir < 0 ? Infinity : +(seen?.dataset.from ?? 0))
+    const to = ops.move(lines(), here, dir, untoc)
+    if (to === here || to === Infinity) return
+    focus = to
+    spot(to)
+  }
+  $('#move').append(button('back', '前の話', () => move(-1)), mode, button('next', '次の話', () => move(1)))
+  $('#chat').addEventListener('touchstart', () => { focus = undefined; $('#pop').hidden = true }, { passive: true })
+}
+
+// ---------------------------------------------------------------- ボタン
+function rename(pos = view.state.selection.main.head) {
+  const line = view.state.doc.lineAt(pos), at = line.number - 1, l = lines()
+  const it = at < l.indexOf(doc.JOURNAL) ? doc.item(line.text) : undefined
+  if (it) return ask('目次の題', it.text, [['done', (v) => { if (v) apply({ lines: l.with(at, doc.itemLine(it.id, it.ind, v)), row: at }) }]])
+  const col = pos - line.from
+  const links = [...line.text.matchAll(/(?<!!)\[([^\]]*)\]\(([^)]*)\)/g)]
   const m = links.find((x) => col >= x.index && col <= x.index + x[0].length) ?? links[0]
-  if (!m) return say('この行にリンクがありません')
-  ask('リンクの名前', m[1], [['直す', (v) => {
+  if (!m) return
+  ask('リンクの名前', m[1], [['done', (v) => {
     if (!v || /[[\]]/.test(v)) return
-    apply({ lines: l.with(at, line.slice(0, m.index) + `[${v}](${m[2]})` + line.slice(m.index + m[0].length)), row: at })
+    apply({ lines: l.with(at, line.text.slice(0, m.index) + `[${v}](${m[2]})` + line.text.slice(m.index + m[0].length)), row: at })
   }]])
 }
 function note() {
-  ask('ファイルの名前', '', [['作ってリンク', (v) => void (async () => {
+  ask('ファイルの名前', '', [['done', (v) => void (async () => {
     const n = v.replace(/\.md$/, '')
     if (!n) return
     if (dates.kind(n) !== 'note') return say('この名前は使えません')
     if (await store.read(n) === null) await store.save(n, null, `# ${n}\n\n`)
-    apply(ops.insertLink(lines(), row(), `[${n}](${n}.md)`, dates.kind(name)!))
+    if (inChat()) type(`[${n}](${n}.md)`)
+    else apply(ops.insertLink(lines(), row(), `[${n}](${n}.md)`, dates.kind(name)!))
   })()]])
 }
-/** 添付が置けた（Java から呼ばれる） */
+/** 添付が置けた（Java から呼ばれる）。吹き出しでは、そのまま1つの吹き出しになる */
 function attached(file: string) {
   const image = /\.(jpe?g|png|gif|webp|heic|bmp)$/i.test(file)
   const text = image ? `![](attachments/${file})` : `[${file.replace(/[[\]]/g, '_')}](attachments/${file})`
-  apply(ops.insertLink(lines(), row(), text, dates.kind(name)!))
+  if (!inChat()) return apply(ops.insertLink(lines(), row(), text, dates.kind(name)!))
+  void store.editDay(name, (e) => journal.append(e, text, dates.stampNow())).then(async () => { await reread(); $('#chat').scrollTop = $('#chat').scrollHeight })
 }
-
-function toolbar() {
-  const bar = $('#bar')
-  let untoc = keep('braces') === '1'
-  const mode = button('', () => { untoc = !untoc; keep('braces', untoc ? '1' : '0'); label() }, 'mode')
-  const label = () => { mode.textContent = untoc ? '{ }' : '[ ]' }
-  label()
-  const move = (dir: 1 | -1) => {
-    const to = ops.move(lines(), row(), dir, untoc)
-    if (to === row()) return say(dir > 0 ? 'この先はありません' : 'この前はありません')
-    goto(to)
-  }
-  bar.append(
-    button('←', () => move(-1)), mode, button('→', () => move(1)),
-    button('区切り', () => { apply(ops.insertRule(lines(), row())); view.focus() }),
-    button('返信', replyHere), button('目次に', () => contents(true)), button('書き出しで目次', () => contents(false)),
-    button('リンク', () => void search('gr')), button('写真', () => Native.attach('camera')), button('ファイル', () => Native.attach('file')),
-    button('名前変更', rename), button('名前ファイル', note),
+function buttons() {
+  // ＋ を押すと、上に広がる
+  const menu = $('#menu')
+  const item = (icon: Name, label: string, f: () => void) => button(icon, label, () => { menu.hidden = true; f() })
+  menu.append(
+    item('camera', '写真', () => Native.attach('camera')), item('clip', 'ファイル', () => Native.attach('file')),
+    item('rule', '区切り', () => void store.editDay(name, journal.rule).then(reread)), item('link', 'リンク', () => void search('gr')),
+    item('note', '名前ファイル', note),
   )
+  $('#plus').append(svg('plus'))
+  $('#plus').onclick = () => { menu.hidden = !menu.hidden }
+  $('#send').append(svg('send'))
+  $('#send').addEventListener('mousedown', (e) => e.preventDefault())
+  $('#send').onclick = () => void send()
+  box().value = keep('draft') ?? ''
+  box().oninput = grow
+  // 直している時の、下のアイコン
+  $('#bar').append(
+    button('link', 'リンク', () => void search('gr')), button('note', '名前ファイル', note),
+    button('camera', '写真', () => Native.attach('camera')), button('clip', 'ファイル', () => Native.attach('file')),
+    button('edit', '名前を直す', () => rename()),
+    button('undo', '戻す', () => { undo(view) }), button('redo', 'やり直す', () => { redo(view) }),
+  )
+  mover()
 }
 
 async function start() {
   view = new EditorView({ parent: $('#editor'), state: state('') })
-  $('#prev').onclick = () => void step(-1)
-  $('#next').onclick = () => void step(1)
-  $('#find').onclick = () => void search('gs')
-  $('#back').onclick = () => void back()
+  const set = (id: string, icon: Name, f: () => void) => { $(id).append(svg(icon)); $(id).onclick = f }
+  set('#back', 'left', () => void back())
+  set('#prev', 'back', () => void step(-1))
+  set('#next', 'next', () => void step(1))
+  set('#find', 'search', () => void search('gs'))
+  $('#side').onclick = () => { chat = !chat; editing = false; setEditing(false); renderChat(true) }
+  $('#pen').onclick = () => setEditing(!editing)
   $('#title').onclick = () => void jump(dates.today())
   for (const b of document.querySelectorAll<HTMLButtonElement>('#levels button')) b.onclick = () => void level(b.dataset.kind as dates.Kind)
-  toolbar()
+  buttons()
   await load(dates.today())
-  document.addEventListener('visibilitychange', () => {
-    // 離れる時は保存、戻った時は（USB で合わせた後など）読み直す
-    if (document.hidden) void save()
-    else void save().then(async () => { if (await store.read(name) !== base) { shown = ''; await load(name, row()) } })
-  })
+  // 離れる時は保存、戻った時と開いている間は、外で変わっていたら読み直す
+  document.addEventListener('visibilitychange', () => { if (document.hidden) void save(); else void reread() })
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]') && !view.composing) void reread() }, 3000)
 }
 
 declare global { interface Window { lite: unknown } }
 window.lite = {
   attached,
-  reload: () => void save().then(async () => { shown = ''; await load(name, row()) }),
+  reload: () => void reread(),
   /** 端末の「戻る」。戻る所が無ければ false */
   back(): boolean {
     const d = document.querySelector<HTMLDialogElement>('dialog[open]')
     if (d) { d.close(); return true }
+    for (const id of ['#menu', '#pop']) if (!$(id).hidden) { $(id).hidden = true; return true }
+    if (pending) { wait(); return true }
+    if (editing) { setEditing(false); return true }
     if (!trail.length) { void save(); return false }
     void back()
     return true
