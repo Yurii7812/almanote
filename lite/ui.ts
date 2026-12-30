@@ -455,22 +455,17 @@ async function all(): Promise<[string, string[]][]> {
   return out
 }
 const readable = (l: string) => l.replace(/<a id="r?\d+"><\/a>/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-function found(kind: 'line' | 'block' | 'toc', files_: [string, string[]][]): Found[] {
+function found(kind: 'line' | 'journal' | 'toc', files_: [string, string[]][]): Found[] {
   const out: Found[] = []
   for (const [n, l] of files_) {
     const d = doc.parse(l), k = dates.kind(n)
     const add = (f: Omit<Found, 'name' | 'low'>) => out.push({ name: n, low: f.text.toLowerCase(), ...f })
     if (kind === 'toc') {
       if (k === 'day' || k === 'note') for (const it of [...d.items].reverse()) add({ label: n.slice(5), text: it.text, id: it.id, title: it.text })
-    } else if (kind === 'block') {
-      if (k !== 'day' || d.journal === undefined) continue
-      const marked = doc.ensureMarks(l, doc.BLOCK)
-      for (const b of doc.blocks(marked).reverse()) {
-        const text = marked.slice(b.from, b.to).filter((x) => filled(x) && !doc.isMark(x) && !doc.isRule(x)).map(readable).join(' / ')
-        if (text) add({ label: `${n.slice(5)}(${b.id})`, text, id: b.id })
-      }
     } else {
-      for (let i = l.length - 1; i >= doc.head(l).yaml; i--) {
+      // gr（line でない方）は、日のジャーナルの行だけ
+      if (kind === 'journal' && (k !== 'day' || d.journal === undefined)) continue
+      for (let i = l.length - 1; i >= (kind === 'journal' ? d.journal! + 1 : doc.head(l).yaml); i--) {
         if (!filled(l[i]) || doc.isMark(l[i]) || doc.isRule(l[i]) || l[i] === doc.TOC || l[i] === doc.JOURNAL) continue
         const it = d.journal !== undefined && i < d.journal ? doc.item(l[i]) : undefined
         add({ label: k === 'day' ? n.slice(5) : n, text: it ? it.text : readable(l[i]), row: i })
@@ -487,7 +482,7 @@ async function search(mode: 'gs' | 'gr') {
   const input = el('input') as HTMLInputElement
   input.setAttribute('aria-label', mode === 'gs' ? '探す' : 'リンクする所を探す')
   const tabs = el('div', 'row'), list = el('div', 'list')
-  const a = button('text', mode === 'gs' ? '本文' : '区切り', () => pick(false)), b = button('list', '目次', () => pick(true))
+  const a = button('text', mode === 'gs' ? '本文' : '行', () => pick(false)), b = button('list', '目次', () => pick(true))
   tabs.append(a, b, el('span', 'grow'), button('close', '閉じる', () => d.close()))
   let items: Found[] = []
   function pick(t: boolean) {
@@ -495,7 +490,7 @@ async function search(mode: 'gs' | 'gr') {
     keep(`tab-${mode}`, t ? 'toc' : 'text')
     a.classList.toggle('on', !t)
     b.classList.toggle('on', t)
-    items = found(t ? 'toc' : mode === 'gs' ? 'line' : 'block', files_)
+    items = found(t ? 'toc' : mode === 'gs' ? 'line' : 'journal', files_)
     render()
   }
   async function choose(f: Found) {
@@ -506,19 +501,20 @@ async function search(mode: 'gs' | 'gr') {
       await jump(f.name, f.row)
       return
     }
-    const [, l] = files_.find((x) => x[0] === f.name)!
-    // 相手の日に、まだ目印が無ければ付ける
+    let id: number | string | undefined = f.id
+    // 行を選んだ時は、その行に飛び先の目印を付ける
     if (!toc) {
-      const marked = doc.ensureMarks(l, doc.BLOCK, f.id)
-      if (marked.length !== l.length) {
-        const t = (await store.read(f.name))!
-        const e = stamp.parse(toLines(t))
-        let k = 0
-        await store.save(f.name, t, toText(stamp.join(marked.map((x) => (k < e.length && e[k].t === x ? e[k++] : { t: x })))))
-        if (f.name === here.name) await reread()
-      }
+      const text = files_.find((x) => x[0] === f.name)![1][f.row!]
+      const t = (await store.read(f.name))!
+      const e = stamp.parse(toLines(t))
+      const at = stamp.texts(e).map((x, i) => (x === text ? i : -1)).filter((i) => i >= 0).sort((a, b) => Math.abs(a - f.row!) - Math.abs(b - f.row!))[0]
+      if (at === undefined) return say('中身が変わりました')
+      const r = journal.anchor(e, at)
+      id = r.id
+      await store.save(f.name, t, toText(stamp.join(r.entries)))
+      if (f.name === here.name) await reread()
     }
-    const link = `[${f.title ?? `${f.name}(${f.id})`}](${f.name}.md#${f.id})`
+    const link = `[${f.title ?? `${f.name}(${String(id).replace('r', '')})`}](${f.name}.md#${id})`
     if (inChat()) type(link)
     else apply(ops.insertLink(lines(), here.row, link, dates.kind(name)!))
   }
@@ -672,16 +668,16 @@ async function send() {
     } else {
       let body = text
       if (p?.reply) {
-        // 相手に目印が無ければ付けて、リンクを上に置く
-        let id: number | undefined
-        await store.editDay(p.day, (e) => journal.withLines(e, (l) => {
+        // 相手の行に目印を付けて、そこへのリンクを上に置く
+        let id = ''
+        await store.editDay(p.day, (e) => {
           const b = journal.find(e, p.reply!)
           if (!b) throw new Error('元の文が変わっています')
-          const r = ops.blockAt(l, b.from)
+          const r = journal.anchor(e, b.from)
           id = r.id
-          return r.lines.length === l.length ? l : r.lines
-        }))
-        body = `[${p.day}(${id})](${p.day}.md#${id})\n${text}`
+          return r.entries
+        })
+        body = `[${p.day}(${id.slice(1)})](${p.day}.md#${id})\n${text}`
       }
       const day = p?.reply ? dates.today() : name
       await store.editDay(day, (e) => journal.append(e, body, dates.stampNow()))
@@ -790,12 +786,12 @@ async function note() {
   const link = `[${n}](${n}.md)`, from = name, kind = dates.kind(name)!
   let back = `[${kind === 'note' ? name : dates.label(name)}](${name}.md)`
   if (kind === 'day') back = `[${name}](${name}.md)`
-  /** 日では、入れた行のブロックに目印を付けて、そこを指す */
+  /** 日では、入れたリンクの行に目印を付けて、そこを指す */
   const mark = (l: string[]) => {
     const at = l.lastIndexOf(link), j = doc.parse(l).journal
     if (j === undefined || at < j) return l
-    const r = ops.blockAt(l, at)
-    if (r.id !== undefined) back = `[${from}(${r.id})](${from}.md#${r.id})`
+    const r = doc.anchor(l, at)
+    back = `[${from}(${r.id.slice(1)})](${from}.md#${r.id})`
     return r.lines
   }
   if (inChat()) {

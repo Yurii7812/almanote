@@ -74,24 +74,6 @@ export function addToc(lines: string[], row: number, title?: string): Edit | und
   return { lines: out, row: at + out.length - before }
 }
 
-/** その行が入っているブロックの番号。目印が無ければ付ける（gr・返信で使う） */
-export function blockAt(lines: string[], row: number, size = doc.BLOCK): { lines: string[]; id?: number } {
-  const t = topicAt(lines, row)
-  if (!t) return { lines }
-  const out = doc.ensureMarks(lines, size)
-  const text = lines[Math.max(t.first, Math.min(row, t.to - 1))]
-  // 目印が増えた分だけ、行がずれる
-  let k = -1
-  for (let i = 0, n = 0; i < out.length; i++) {
-    if (doc.isMark(out[i]) && !doc.isMark(lines[n])) continue
-    if (n === Math.max(t.first, Math.min(row, t.to - 1)) && out[i] === text) { k = i; break }
-    n++
-  }
-  const marks = doc.parse(out).marks
-  const m = [...marks].reverse().find((x) => x.at <= k) ?? marks[0]
-  return { lines: out, id: m?.id }
-}
-
 /** 上に空行が要るか。文があれば要る。区切り・見出し・目印・箇条書きの後は足さない */
 export const needsGap = (above: string | undefined) =>
   filled(above) && !doc.isRule(above) && !doc.isMark(above) && !/^#|^[ \t]*[-*+] |^---$/.test(above!)
@@ -132,15 +114,6 @@ export function insertRule(lines: string[], row: number): Edit {
   if (rest.length && doc.isRule(rest[0])) return { lines, row }
   const head = [...lines.slice(0, at + 1), '', '---', '']
   return { lines: [...head, ...(rest.length ? ['', ...rest] : [''])], row: head.length }
-}
-
-/** 返信：元へのリンクを上に置いて、ジャーナルの一番下で書く */
-export function reply(lines: string[], link: string): Edit {
-  const out = [...lines]
-  if (!out.includes(doc.JOURNAL)) out.push('', doc.JOURNAL)
-  while (out.length && !filled(out[out.length - 1])) out.pop()
-  out.push('', link, '')
-  return { lines: out, row: out.length - 1 }
 }
 
 /** 目次の題 */
@@ -185,9 +158,14 @@ export function madeHere(lines: string[], from: string, row: number, note: strin
   if (body[i]?.startsWith('# ')) i++
   while (i < body.length && !filled(body[i])) i++
   const to = /^\[[^\]]*\]\(([^)]*)\)$/.exec(body[i] ?? '')?.[1]
-  const m = /^(.*?)\.md(?:#(\d+))?$/.exec(to ?? '')
+  const m = /^(.*?)\.md(?:#(r?\d+))?$/.exec(to ?? '')
   if (!m || m[1] !== from) return false
   if (!m[2]) return true
+  // 行の目印（r1 など）なら、その下の最初の note へのリンク
+  if (m[2].startsWith('r')) {
+    const at = lines.indexOf(`<a id="${m[2]}"></a>`)
+    return at >= 0 && lines.findIndex((l, k) => k > at && l.includes(`](${note}.md`) && !doc.item(l)) === row
+  }
   let after = false, marks = 0
   for (let k = 0; k < lines.length; k++) {
     const id = doc.markId(lines[k])

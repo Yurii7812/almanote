@@ -33,12 +33,6 @@ describe('小さい版の動き', () => {
     expect(ops.insertLink(['# t', '', '- 一'], 2, '[x](y.md)', 'week').lines).toEqual(['# t', '', '- 一', '- [x](y.md)'])
     expect(ops.insertLink([doc.JOURNAL, '', '---', ''], 3, '[x](y.md)', 'day').lines).toEqual([doc.JOURNAL, '', '---', '[x](y.md)'])
   })
-  it('返信は、元へのリンクを上に置いて一番下', () => {
-    const b = ops.blockAt(day, 4)
-    expect(b.id).toBe(1)
-    const e = ops.reply(b.lines, '[2026-12-30(1)](2026-12-30.md#1)')
-    expect(e.lines.slice(-3)).toEqual(['', '[2026-12-30(1)](2026-12-30.md#1)', ''])
-  })
 })
 
 describe('USB で合わせる', () => {
@@ -79,6 +73,10 @@ describe('名前をつけたファイル', () => {
     expect(ops.madeHere(day, '2026-12-30', 3, 'あ', body)).toBe(true)
     expect(ops.madeHere(day, '2026-12-30', 5, 'あ', body)).toBe(false)
     expect(ops.madeHere(day, '2026-12-29', 3, 'あ', body)).toBe(false)
+    const line = ['# ジャーナル', '', '<a id="r1"></a>', '[あ](あ.md)', '', '[あ](あ.md)']
+    const back = ['# あ', '', '[2026-12-30(1)](2026-12-30.md#r1)', '']
+    expect(ops.madeHere(line, '2026-12-30', 3, 'あ', back)).toBe(true)
+    expect(ops.madeHere(line, '2026-12-30', 5, 'あ', back)).toBe(false)
   })
   it('目次は、そのファイルの中に作る', () => {
     const v = ops.ensureBody(['# あ', '', '[2026年](2026.md)', '', '本の話', ''], 4)
